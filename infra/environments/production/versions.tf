@@ -10,10 +10,6 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.7.0"
     }
-    time = {
-      source  = "hashicorp/time"
-      version = "~> 0.13.0"
-    }
   }
 
   # Hardened Azure Blob backend owned by the customer (zero HCP Terraform / HashiCorp Cloud dependency).

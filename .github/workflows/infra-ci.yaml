@@ -67,13 +67,21 @@ jobs:
 
       - uses: terraform-linters/setup-tflint@v4
         with:
-          tflint_version: v0.55.0
+          tflint_version: v0.66.0
 
       - name: Init TFLint plugins
         run: tflint --config="$(pwd)/infra/.tflint.hcl" --init
 
       - name: Lint OpenTofu modules and environments
-        run: tflint --config="$(pwd)/infra/.tflint.hcl" --chdir=infra --recursive
+        run: |
+          # Standard TFLint uses Terraform's HCL schema and rejects OpenTofu's native encryption {} block.
+          # Lint a temporary copy omitting encryption.tf (encryption.tf is validated in opentofu-validate).
+          TMP_INFRA="$(mktemp -d)"
+          trap 'rm -rf "$TMP_INFRA"' EXIT
+          cp -R infra/. "$TMP_INFRA/"
+          rm -f "$TMP_INFRA/environments/development/encryption.tf" \
+                "$TMP_INFRA/environments/production/encryption.tf"
+          tflint --config="$(pwd)/infra/.tflint.hcl" --chdir="$TMP_INFRA" --recursive
 
   trivy-iac-scan:
     name: Trivy IaC Security Scan
@@ -82,7 +90,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Scan OpenTofu IaC for misconfigurations
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: infra

@@ -166,6 +166,12 @@ variable "oidc_access_token_check_fallback" {
   sensitive   = true
 }
 
+variable "enable_application_insights" {
+  type        = bool
+  description = "Inject APPLICATIONINSIGHTS_CONNECTION_STRING into the backend Container App."
+  default     = false
+}
+
 variable "application_insights_connection_string" {
   type        = string
   description = "Optional Application Insights connection string injected into the backend."

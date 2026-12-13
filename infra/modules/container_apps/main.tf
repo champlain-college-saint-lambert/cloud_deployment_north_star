@@ -92,7 +92,7 @@ resource "azurerm_container_app" "backend" {
   }
 
   dynamic "secret" {
-    for_each = var.application_insights_connection_string != null ? [1] : []
+    for_each = var.enable_application_insights ? [1] : []
     content {
       name  = "appinsights-connection-string"
       value = var.application_insights_connection_string
@@ -163,7 +163,7 @@ resource "azurerm_container_app" "backend" {
       }
 
       dynamic "env" {
-        for_each = var.application_insights_connection_string != null ? [1] : []
+        for_each = var.enable_application_insights ? [1] : []
         content {
           name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
           secret_name = "appinsights-connection-string"

@@ -173,6 +173,7 @@ module "container_apps" {
     : var.oidc_access_token_check_secret_uri
   )
   oidc_access_token_check_fallback       = var.oidc_access_token_check
+  enable_application_insights            = var.enable_application_insights
   application_insights_connection_string = module.observability.application_insights_connection_string
   tags                                   = local.tags
 }

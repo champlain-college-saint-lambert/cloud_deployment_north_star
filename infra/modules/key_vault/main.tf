@@ -43,16 +43,16 @@ resource "azurerm_private_endpoint" "this" {
 # Optional deployer RBAC grant for managing secrets when Key Vault data plane is reachable
 # (e.g., running from a VNet runner or an explicitly allowlisted operator IP).
 resource "azurerm_role_assignment" "deployer_secrets_officer" {
-  count                = var.deployer_principal_id != null && length(var.initial_secrets) > 0 ? 1 : 0
+  count                = var.deployer_principal_id != null && nonsensitive(length(var.initial_secrets)) > 0 ? 1 : 0
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets Officer"
   principal_id         = var.deployer_principal_id
 }
 
 resource "azurerm_key_vault_secret" "initial" {
-  for_each        = var.initial_secrets
+  for_each        = nonsensitive(toset(keys(var.initial_secrets)))
   name            = each.key
-  value           = each.value
+  value           = var.initial_secrets[each.key]
   key_vault_id    = azurerm_key_vault.this.id
   content_type    = "text/plain"
   expiration_date = var.secret_expiration_date

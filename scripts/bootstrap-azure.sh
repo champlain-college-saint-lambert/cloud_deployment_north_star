@@ -103,8 +103,10 @@ echo "==> Preflight 1: Checking Azure Policy region restrictions (Azure for Stud
 ALLOWED_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
 if [[ -n "$ALLOWED_REGIONS" ]]; then
   echo "    Policy-restricted regions detected on this subscription:"
-  echo "$ALLOWED_REGIONS" | sed 's/^/      - /'
-  if ! echo "$ALLOWED_REGIONS" | tr '[:upper:]' '[:lower:]' | grep -qx "$(echo "$LOCATION" | tr '[:upper:]' '[:lower:]')"; then
+  while IFS= read -r region; do
+    [[ -n "$region" ]] && printf '      - %s\n' "$region"
+  done <<< "$ALLOWED_REGIONS"
+  if ! grep -iqx "$LOCATION" <<< "$ALLOWED_REGIONS"; then
     echo "Error: Region '${LOCATION}' is NOT in your subscription's Allowed locations policy." >&2
     echo "Re-run with one of the allowed regions listed above." >&2
     exit 1
@@ -155,12 +157,12 @@ PY
 )"
 ENV_SHORT="dev"
 STORAGE_SKU="Standard_LRS"
-KV_PURGE_FLAG=""
+KV_EXTRA_ARGS=()
 KV_RETENTION="7"
 if [[ "$ENVIRONMENT" == "production" ]]; then
   ENV_SHORT="prod"
   STORAGE_SKU="Standard_GRS"
-  KV_PURGE_FLAG="--enable-purge-protection true"
+  KV_EXTRA_ARGS=(--enable-purge-protection true)
   KV_RETENTION="90"
 fi
 
@@ -230,7 +232,6 @@ done
 
 echo "==> Creating State-Encryption Key Vault: ${STATE_KV}"
 if ! az keyvault show --name "$STATE_KV" --resource-group "$STATE_RG" >/dev/null 2>&1; then
-  # shellcheck disable=SC2086
   az keyvault create \
     --name "$STATE_KV" \
     --resource-group "$STATE_RG" \
@@ -238,7 +239,7 @@ if ! az keyvault show --name "$STATE_KV" --resource-group "$STATE_RG" >/dev/null
     --sku standard \
     --enable-rbac-authorization true \
     --retention-days "$KV_RETENTION" \
-    $KV_PURGE_FLAG \
+    ${KV_EXTRA_ARGS[@]+"${KV_EXTRA_ARGS[@]}"} \
     -o none
 fi
 

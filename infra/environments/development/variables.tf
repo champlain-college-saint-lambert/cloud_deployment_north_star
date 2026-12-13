@@ -20,11 +20,14 @@ variable "location" {
   }
 }
 
+# Used exclusively by OpenTofu's encryption.tf (omitted during standard TFLint runs).
+# tflint-ignore: terraform_unused_declarations
 variable "state_encryption_key_vault_uri" {
   type        = string
   description = "URI of the bootstrap Key Vault used by OpenTofu client-side state encryption (e.g., https://kv-tofu-xxxx.vault.azure.net/)."
 }
 
+# tflint-ignore: terraform_unused_declarations
 variable "state_encryption_key_name" {
   type        = string
   description = "Dedicated Key Vault key name for encrypting the Development environment statefile."
