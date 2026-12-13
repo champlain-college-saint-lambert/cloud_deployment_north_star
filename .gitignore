@@ -17,3 +17,24 @@ frontends/angular/src/environments/environment.ts
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+
+# OpenTofu / Terraform local state, plans, and generated backend configs
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfplan.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+backend.hcl
+*.backend.hcl
+*.auto.tfvars
+*.auto.tfvars.json
+!infra/**/profiles/*.tfvars
+!infra/**/*.tfvars.example

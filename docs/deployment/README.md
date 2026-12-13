@@ -1,5 +1,7 @@
 # Deployment and configuration
 
+> **Deploying to Azure?** See the full [Azure + OpenTofu & GitHub Actions Deployment Guide](./azure-opentofu.md) covering the **Development** stack (sized to survive 12 months on Azure for Students), two realistic **Customer Production** profiles (`small-shop` and `security-premium`), client-side encrypted remote state, passwordless Entra ID RBAC, and private ACR CI/CD.
+
 Use Docker Engine with BuildKit and Docker Compose. Copy the root [environment template](../../.env.example), fill the provider settings and required access-token check from the [connection guide](../testing-auth0-and-authentik.md), and start the selected pair.
 
 ```sh

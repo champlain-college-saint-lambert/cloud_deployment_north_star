@@ -1,0 +1,179 @@
+name: Application Build & Deploy (Azure Container Apps)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target Azure environment"
+        type: choice
+        required: true
+        default: development
+        options:
+          - development
+          - production
+      frontend:
+        description: "Frontend SPA implementation to build"
+        type: choice
+        required: true
+        default: angular
+        options:
+          - angular
+          - vue
+          - react
+      backend:
+        description: "Backend API implementation to build"
+        type: choice
+        required: true
+        default: spring-boot
+        options:
+          - spring-boot
+          - aspnet-core
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Deploy ${{ inputs.frontend }} + ${{ inputs.backend }} (${{ inputs.environment }})
+    # For Development and Small Shop, RUNNER_LABEL defaults to ubuntu-latest.
+    # For Security Premium with Private ACR (`public_network_access_enabled = false`), set RUNNER_LABEL
+    # in the GitHub Environment to your VNet-connected runner (e.g. `azure-vnet-prod`).
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      FRONTEND: ${{ inputs.frontend }}
+      BACKEND: ${{ inputs.backend }}
+      PROJECT_NAME: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
+      IMAGE_TAG: ${{ github.sha }}
+      CUSTOM_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL }}
+      OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
+      OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
+      OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
+      OIDC_SCOPES: ${{ vars.OIDC_SCOPES || 'openid profile email' }}
+      OIDC_ENDPOINT_ORIGINS: ${{ vars.OIDC_ENDPOINT_ORIGINS }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Authenticate to Azure via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Discover live Azure deployment coordinates
+        id: discover
+        run: |
+          RG_NAME="$(az group list --query "[?tags.project=='${PROJECT_NAME}' && tags.environment=='${TARGET_ENV}'].name | [0]" -o tsv)"
+          if [[ -z "$RG_NAME" ]]; then
+            echo "::error::No Resource Group found for project='${PROJECT_NAME}', environment='${TARGET_ENV}'. Run Infrastructure Plan & Deploy first."
+            exit 1
+          fi
+
+          ACR_NAME="$(az acr list --resource-group "$RG_NAME" --query "[0].name" -o tsv)"
+          ACR_LOGIN_SERVER="$(az acr list --resource-group "$RG_NAME" --query "[0].loginServer" -o tsv)"
+
+          FRONTEND_APP="$(az containerapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-frontend')].name | [0]" -o tsv)"
+          BACKEND_APP="$(az containerapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-backend')].name | [0]" -o tsv)"
+
+          FRONTEND_FQDN="$(az containerapp show --name "$FRONTEND_APP" --resource-group "$RG_NAME" --query "properties.configuration.ingress.fqdn" -o tsv)"
+          BACKEND_FQDN="$(az containerapp show --name "$BACKEND_APP" --resource-group "$RG_NAME" --query "properties.configuration.ingress.fqdn" -o tsv)"
+
+          PUBLIC_URL="${CUSTOM_PUBLIC_URL:-https://${FRONTEND_FQDN}}"
+
+          {
+            echo "rg_name=${RG_NAME}"
+            echo "acr_name=${ACR_NAME}"
+            echo "acr_login_server=${ACR_LOGIN_SERVER}"
+            echo "frontend_app=${FRONTEND_APP}"
+            echo "backend_app=${BACKEND_APP}"
+            echo "backend_fqdn=${BACKEND_FQDN}"
+            echo "public_url=${PUBLIC_URL}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Login to Azure Container Registry via Entra ID OIDC (zero admin credentials)
+        run: az acr login --name "${{ steps.discover.outputs.acr_name }}"
+
+      - name: Build and push backend image (immutable SHA tag)
+        env:
+          ACR_SERVER: ${{ steps.discover.outputs.acr_login_server }}
+        run: |
+          SHORT_SHA="${IMAGE_TAG:0:12}"
+          BACKEND_IMAGE="${ACR_SERVER}/oidc-demo-${BACKEND}:${SHORT_SHA}"
+          docker build -t "$BACKEND_IMAGE" "backends/${BACKEND}"
+          docker push "$BACKEND_IMAGE"
+          echo "BACKEND_IMAGE=${BACKEND_IMAGE}" >> "$GITHUB_ENV"
+
+      - name: Build and push frontend image (wired to internal backend HTTPS FQDN)
+        env:
+          ACR_SERVER: ${{ steps.discover.outputs.acr_login_server }}
+          APP_PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
+          BACKEND_FQDN: ${{ steps.discover.outputs.backend_fqdn }}
+        run: |
+          SHORT_SHA="${IMAGE_TAG:0:12}"
+          FRONTEND_IMAGE="${ACR_SERVER}/oidc-demo-${FRONTEND}:${SHORT_SHA}"
+          docker build \
+            -f "frontends/${FRONTEND}/Dockerfile" \
+            --build-arg APP_PUBLIC_URL="$APP_PUBLIC_URL" \
+            --build-arg OIDC_ISSUER="$OIDC_ISSUER" \
+            --build-arg OIDC_ENDPOINT_ORIGINS="$OIDC_ENDPOINT_ORIGINS" \
+            --build-arg OIDC_CLIENT_ID="$OIDC_CLIENT_ID" \
+            --build-arg OIDC_AUDIENCE="$OIDC_AUDIENCE" \
+            --build-arg OIDC_SCOPES="$OIDC_SCOPES" \
+            --build-arg API_UPSTREAM_SCHEME="https" \
+            --build-arg API_UPSTREAM_HOST="$BACKEND_FQDN" \
+            --build-arg API_UPSTREAM_PORT="443" \
+            --build-arg NGINX_RESOLVER="168.63.129.16" \
+            -t "$FRONTEND_IMAGE" \
+            .
+          docker push "$FRONTEND_IMAGE"
+          echo "FRONTEND_IMAGE=${FRONTEND_IMAGE}" >> "$GITHUB_ENV"
+
+      - name: Deploy new backend Container App revision
+        env:
+          RG_NAME: ${{ steps.discover.outputs.rg_name }}
+          BACKEND_APP: ${{ steps.discover.outputs.backend_app }}
+        run: |
+          az containerapp update \
+            --name "$BACKEND_APP" \
+            --resource-group "$RG_NAME" \
+            --image "$BACKEND_IMAGE" \
+            -o none
+
+      - name: Deploy new frontend Container App revision
+        env:
+          RG_NAME: ${{ steps.discover.outputs.rg_name }}
+          FRONTEND_APP: ${{ steps.discover.outputs.frontend_app }}
+        run: |
+          az containerapp update \
+            --name "$FRONTEND_APP" \
+            --resource-group "$RG_NAME" \
+            --image "$FRONTEND_IMAGE" \
+            -o none
+
+      - name: Smoke-check live HTTPS endpoints (/healthz and /api/health)
+        env:
+          PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
+        run: |
+          echo "Verifying ${PUBLIC_URL}/healthz and ${PUBLIC_URL}/api/health ..."
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 10 "${PUBLIC_URL}/healthz" >/dev/null && \
+               curl -fsS --max-time 10 "${PUBLIC_URL}/api/health" >/dev/null; then
+              echo "Smoke check PASSED!"
+              exit 0
+            fi
+            echo "Waiting for revision warm-up (attempt ${attempt}/6)..."
+            sleep 10
+          done
+          echo "::error::Live smoke check failed for ${PUBLIC_URL}"
+          exit 1

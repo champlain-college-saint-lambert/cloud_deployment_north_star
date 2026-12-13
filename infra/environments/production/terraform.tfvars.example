@@ -1,0 +1,29 @@
+# Customer-specific variables passed alongside one of the two realistic client profiles:
+#   tofu plan -var-file=profiles/small-shop.tfvars       -var-file=terraform.tfvars
+#   tofu plan -var-file=profiles/security-premium.tfvars -var-file=terraform.tfvars
+
+project_name = "clientapp"
+location     = "canadacentral"
+
+# Output by scripts/bootstrap-azure.sh (dedicated Production state encryption key).
+state_encryption_key_vault_uri = "https://kv-tofu-prod-example.vault.azure.net/"
+state_encryption_key_name      = "tofu-state-production"
+
+# Microsoft Entra ID security group (recommended) or admin principal for Azure SQL.
+entra_sql_admin_login     = "sg-clientapp-sql-admins"
+entra_sql_admin_object_id = "00000000-0000-0000-0000-000000000000"
+
+# Billing & operations contacts notified at 50%, 80%, 100% actual and 100% forecasted spend.
+budget_contact_emails = ["cloud-billing@customer.example"]
+
+# OIDC identity provider settings.
+oidc_issuer             = "https://auth.customer.example/"
+oidc_client_id          = "customer-spa-client-id"
+oidc_audience           = "https://api.customer.example"
+oidc_access_token_check = "aud=https://api.customer.example"
+
+# --- Required ONLY when enable_vnet_runner = true (optional Private ACR CI/CD runner) ---
+# github_owner                   = "your-org"
+# github_repo                    = "cloud_deployment_north_star"
+# vnet_runner_image              = "acrclientappprodxxxxxx.azurecr.io/github-runner:latest"
+# github_pat_key_vault_secret_id = "https://kv-clientap-p-xxxxxx.vault.azure.net/secrets/github-runner-pat"

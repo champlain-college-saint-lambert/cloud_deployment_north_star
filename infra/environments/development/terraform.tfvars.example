@@ -1,0 +1,25 @@
+# Copy to terraform.tfvars (gitignored) or pass via GitHub Environment variables.
+project_name = "oidcdemo"
+
+# Locked to canadacentral (must be permitted by your Azure for Students Allowed locations policy).
+location = "canadacentral"
+
+# Output by scripts/bootstrap-azure.sh (OpenTofu client-side state & plan encryption).
+state_encryption_key_vault_uri = "https://kv-tofu-example.vault.azure.net/"
+state_encryption_key_name      = "tofu-state-development"
+
+# Microsoft Entra ID user or Managed Identity that administers Azure SQL (zero SQL passwords).
+entra_sql_admin_login = "student@college.edu"
+
+# Use the Azure SQL Free Offer (GP_S_Gen5_2 AutoPause = CA$0/mo within free limit).
+# Set to false if your subscription already used its free-offer quota (falls back to Basic 5 DTU ~CA$7/mo).
+sql_use_free_offer = true
+
+# OIDC application settings (replace with your Auth0 / Authentik / Entra tenant values).
+oidc_issuer             = "https://your-tenant.us.auth0.com/"
+oidc_client_id          = "your-public-spa-client-id"
+oidc_audience           = "https://api.example.invalid"
+oidc_access_token_check = "aud=https://api.example.invalid"
+
+# Keep false on Azure for Students (MS-AZR-0170P does not support Microsoft.Consumption budgets).
+enable_budget = false

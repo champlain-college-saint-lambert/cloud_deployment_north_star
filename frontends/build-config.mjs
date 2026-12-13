@@ -11,6 +11,13 @@ const defaults = {
   OIDC_SCOPES: "openid profile email",
 };
 
+const nginxDefaults = {
+  API_UPSTREAM_SCHEME: "http",
+  API_UPSTREAM_HOST: "backend",
+  API_UPSTREAM_PORT: "8080",
+  NGINX_RESOLVER: "127.0.0.11",
+};
+
 function check(condition, variable) {
   if (!condition)
     throw new Error(`Invalid frontend build setting: ${variable}`);
@@ -28,6 +35,57 @@ function httpsUrl(value, variable) {
     variable,
   );
   return url;
+}
+
+export function readNginxConfig(input) {
+  const cfg = Object.fromEntries(
+    Object.entries(nginxDefaults).map(([name, fallback]) => [
+      name,
+      (input[name] ?? "").trim() || fallback,
+    ]),
+  );
+  check(
+    cfg.API_UPSTREAM_SCHEME === "http" || cfg.API_UPSTREAM_SCHEME === "https",
+    "API_UPSTREAM_SCHEME",
+  );
+  check(
+    /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(cfg.API_UPSTREAM_HOST) &&
+      !cfg.API_UPSTREAM_HOST.includes(".."),
+    "API_UPSTREAM_HOST",
+  );
+  check(/^[0-9]{1,5}$/.test(cfg.API_UPSTREAM_PORT), "API_UPSTREAM_PORT");
+  const port = Number(cfg.API_UPSTREAM_PORT);
+  check(port >= 1 && port <= 65535, "API_UPSTREAM_PORT");
+  check(
+    /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(cfg.NGINX_RESOLVER) &&
+      !cfg.NGINX_RESOLVER.includes(".."),
+    "NGINX_RESOLVER",
+  );
+  return cfg;
+}
+
+export function renderNginxConfig(template, connect, nginxCfg) {
+  const tlsDirectives =
+    nginxCfg.API_UPSTREAM_SCHEME === "https"
+      ? [
+          "",
+          "            proxy_ssl_server_name on;",
+          `            proxy_ssl_name ${nginxCfg.API_UPSTREAM_HOST};`,
+          "            proxy_ssl_verify on;",
+          "            proxy_ssl_verify_depth 2;",
+          "            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;",
+        ].join("\n")
+      : "";
+  return template
+    .replace("__OIDC_CONNECT_SRC__", connect)
+    .replace("__NGINX_RESOLVER__", nginxCfg.NGINX_RESOLVER)
+    .replace(
+      "__API_UPSTREAM_SERVER__",
+      `${nginxCfg.API_UPSTREAM_HOST}:${nginxCfg.API_UPSTREAM_PORT}`,
+    )
+    .replace("__API_UPSTREAM_SCHEME__", nginxCfg.API_UPSTREAM_SCHEME)
+    .replace("__API_UPSTREAM_HOST__", nginxCfg.API_UPSTREAM_HOST)
+    .replace("__API_UPSTREAM_TLS__", tlsDirectives);
 }
 
 export function readPublicConfig(input) {
@@ -70,16 +128,15 @@ export function readPublicConfig(input) {
 function prepare(framework, command) {
   const path = new URL("../.env", import.meta.url);
   const file = existsSync(path) ? parseEnv(readFileSync(path, "utf8")) : {};
-  const { env, origins } = readPublicConfig({ ...file, ...process.env });
+  const merged = { ...file, ...process.env };
+  const { env, origins } = readPublicConfig(merged);
+  const nginxCfg = readNginxConfig(merged);
   const connect = `connect-src 'self' ${origins.join(" ")}`;
   if (command === "build") {
     mkdirSync(".build", { recursive: true });
     writeFileSync(
       ".build/nginx.conf",
-      readFileSync("nginx.conf", "utf8").replace(
-        "__OIDC_CONNECT_SRC__",
-        connect,
-      ),
+      renderNginxConfig(readFileSync("nginx.conf", "utf8"), connect, nginxCfg),
     );
   }
   if (framework === "angular") {

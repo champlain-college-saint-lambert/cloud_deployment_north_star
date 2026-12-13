@@ -1,0 +1,103 @@
+name: Infrastructure CI
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - "scripts/**"
+      - ".github/workflows/infra-*.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "scripts/**"
+      - ".github/workflows/infra-*.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  opentofu-validate:
+    name: OpenTofu Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.0
+
+      - name: Verify OpenTofu formatting
+        run: tofu fmt -check -recursive -diff infra/
+
+      - name: Verify mandatory client-side encryption blocks exist
+        run: |
+          for env in development production; do
+            file="infra/environments/${env}/encryption.tf"
+            test -f "$file"
+            grep -q 'key_provider "azure_vault"' "$file"
+            grep -q 'enforced = true' "$file"
+          done
+
+      - name: Validate Development and Production stacks (offline)
+        run: |
+          # OpenTofu evaluates cloud KMS key_providers during `tofu validate` even with `-backend=false`.
+          # Validate a temporary copy omitting encryption.tf on credential-less PRs; authenticated
+          # plan/apply workflows always enforce encryption.tf with Azure Key Vault via OIDC.
+          TMP_INFRA="$(mktemp -d)"
+          trap 'rm -rf "$TMP_INFRA"' EXIT
+          cp -R infra/. "$TMP_INFRA/"
+          rm -f "$TMP_INFRA/environments/development/encryption.tf" \
+                "$TMP_INFRA/environments/production/encryption.tf"
+
+          for env in development production; do
+            echo "==> Validating ${env}..."
+            (
+              cd "$TMP_INFRA/environments/${env}"
+              tofu init -backend=false -input=false
+              tofu validate
+            )
+          done
+
+  tflint:
+    name: TFLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.55.0
+
+      - name: Init TFLint plugins
+        run: tflint --config="$(pwd)/infra/.tflint.hcl" --init
+
+      - name: Lint OpenTofu modules and environments
+        run: tflint --config="$(pwd)/infra/.tflint.hcl" --chdir=infra --recursive
+
+  trivy-iac-scan:
+    name: Trivy IaC Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Scan OpenTofu IaC for misconfigurations
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          trivyignores: infra/.trivyignore.yaml
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  shell-scripts:
+    name: Lint Bootstrap & SQL Helper Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Syntax check and ShellCheck
+        run: |
+          bash -n scripts/bootstrap-azure.sh
+          bash -n scripts/grant-sql-mi-access.sh
+          shellcheck scripts/bootstrap-azure.sh scripts/grant-sql-mi-access.sh

@@ -1,0 +1,114 @@
+name: Infrastructure Teardown (OpenTofu Destroy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment to destroy (commonly used to preserve Azure for Students credits between demos)"
+        type: choice
+        required: true
+        default: development
+        options:
+          - development
+          - production
+      production_profile:
+        description: "Production profile used during deploy (ignored for development)"
+        type: choice
+        required: false
+        default: security-premium
+        options:
+          - small-shop
+          - security-premium
+      confirm:
+        description: "Type DESTROY-DEVELOPMENT or DESTROY-PRODUCTION to confirm teardown"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opentofu-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: OpenTofu Destroy (${{ inputs.environment }})
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      PROD_PROFILE: ${{ inputs.production_profile }}
+      CONFIRM_TEXT: ${{ inputs.confirm }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_project_name: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
+      TF_VAR_location: "canadacentral"
+      TF_VAR_state_encryption_key_vault_uri: ${{ vars.STATE_ENCRYPTION_KV_URI }}
+      TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
+      TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
+      TF_VAR_entra_sql_admin_object_id: ${{ vars.ENTRA_SQL_ADMIN_OBJECT_ID }}
+      TF_VAR_oidc_issuer: ${{ vars.OIDC_ISSUER }}
+      TF_VAR_oidc_client_id: ${{ vars.OIDC_CLIENT_ID }}
+      TF_VAR_oidc_audience: ${{ vars.OIDC_AUDIENCE }}
+      TF_VAR_oidc_access_token_check: ${{ secrets.OIDC_ACCESS_TOKEN_CHECK }}
+      TF_VAR_budget_contact_emails: ${{ vars.BUDGET_CONTACT_EMAILS }}
+
+    steps:
+      - name: Verify explicit teardown confirmation
+        run: |
+          EXPECTED="DESTROY-$(echo "$TARGET_ENV" | tr '[:lower:]' '[:upper:]')"
+          if [[ "$CONFIRM_TEXT" != "$EXPECTED" ]]; then
+            echo "::error::Confirmation mismatch. Expected '${EXPECTED}', got '${CONFIRM_TEXT}'."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.13.0
+
+      - name: OpenTofu Init
+        working-directory: infra/environments/${{ inputs.environment }}
+        env:
+          TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP }}
+          TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT }}
+          TFSTATE_CONTAINER: ${{ vars.TFSTATE_CONTAINER }}
+        run: |
+          tofu init -input=false \
+            -backend-config="resource_group_name=${TFSTATE_RG}" \
+            -backend-config="storage_account_name=${TFSTATE_SA}" \
+            -backend-config="container_name=${TFSTATE_CONTAINER}" \
+            -backend-config="key=${TARGET_ENV}.terraform.tfstate" \
+            -backend-config="use_azuread_auth=true" \
+            -backend-config="use_oidc=true"
+
+      - name: OpenTofu Destroy
+        working-directory: infra/environments/${{ inputs.environment }}
+        run: |
+          EXTRA_ARGS=()
+          if [[ "$TARGET_ENV" == "production" ]]; then
+            EXTRA_ARGS+=(-var-file="profiles/${PROD_PROFILE}.tfvars")
+          fi
+          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+            TF_VAR_budget_contact_emails; do
+            if [[ -z "${!optional_var:-}" ]]; then
+              unset "$optional_var"
+            fi
+          done
+          tofu destroy -input=false -auto-approve "${EXTRA_ARGS[@]}"

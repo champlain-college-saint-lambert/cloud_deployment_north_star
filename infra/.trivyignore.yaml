@@ -1,0 +1,16 @@
+# Documented, intentional Development (Azure for Students) cost-saving exceptions scanned by Trivy.
+# Production (`infra/environments/production/`) enforces full Private Endpoints, purge protection,
+# and diagnostics via `profiles/security-premium.tfvars`.
+misconfigurations:
+  - id: AVD-AZU-0016
+    paths:
+      - infra/environments/development/main.tf
+    statement: "Development environment disables Key Vault purge protection so students can run `tofu destroy` and reclaim names cleanly. Production sets purge_protection_enabled = true."
+  - id: AVD-AZU-0017
+    paths:
+      - infra/modules/key_vault/main.tf
+    statement: "secret_expiration_date is parameterized via var.secret_expiration_date; initial secrets are only seeded when explicitly enabled."
+  - id: AVD-AZU-0047
+    paths:
+      - infra/modules/network/main.tf
+    statement: "Public HTTPS (443) inbound rule on ACA NSG is required to serve the frontend Container App over managed HTTPS ingress while keeping the backend internal-only."
