@@ -22,10 +22,12 @@ resource "azurerm_subnet" "container_apps" {
   virtual_network_name = azurerm_virtual_network.this.name
   address_prefixes     = [var.container_apps_subnet_cidr]
 
-  service_endpoints = var.enable_service_endpoints ? [
-    "Microsoft.KeyVault",
-    "Microsoft.Sql",
-  ] : []
+  dynamic "service_endpoint" {
+    for_each = var.enable_service_endpoints ? ["Microsoft.KeyVault", "Microsoft.Sql"] : []
+    content {
+      service = service_endpoint.value
+    }
+  }
 
   delegation {
     name = "aca-delegation"
@@ -160,11 +162,10 @@ resource "azurerm_private_dns_zone" "this" {
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "this" {
-  for_each              = azurerm_private_dns_zone.this
-  name                  = "link-${each.key}-${var.name_prefix}"
-  resource_group_name   = var.resource_group_name
-  private_dns_zone_name = each.value.name
-  virtual_network_id    = azurerm_virtual_network.this.id
-  registration_enabled  = false
-  tags                  = var.tags
+  for_each             = azurerm_private_dns_zone.this
+  name                 = "link-${each.key}-${var.name_prefix}"
+  private_dns_zone_id  = each.value.id
+  virtual_network_id   = azurerm_virtual_network.this.id
+  registration_enabled = false
+  tags                 = var.tags
 }

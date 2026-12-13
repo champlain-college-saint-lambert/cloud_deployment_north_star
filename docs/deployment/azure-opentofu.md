@@ -2,7 +2,7 @@
 
 ## Overview
 
-In this guide, you will deploy this repository's default **`development`** environment—web frontend, backend API, container registry, secret store, and Azure SQL database—into Microsoft Azure (`canadacentral`, Toronto) using **OpenTofu** (an open-source Infrastructure-as-Code tool) and **GitHub Actions**. Along the way, you will learn three core Infrastructure-as-Code (IaC) fundamentals: **how state files track cloud resources**, **how variables, outputs, and secrets stay separated**, and **declarative vs. imperative infrastructure**. Plan for **25–30 minutes** on an **Azure for Students** account—the default stack is sized to stay live 24/7 for a **full 12 months** (~CA$91–$124/year including GitHub Actions CI/CD, fitting inside the ~CA$143 [US$100] yearly student credit).
+In this guide, you will deploy this repository's default **`development`** environment—web frontend, backend API, container registry, secret store, and Azure SQL database—into Microsoft Azure (`canadacentral`, Toronto) using **OpenTofu** (an open-source Infrastructure-as-Code tool) and **GitHub Actions**. Along the way, you will learn three core Infrastructure-as-Code (IaC) fundamentals: **how state files track cloud resources**, **how variables, outputs, and secrets stay separated**, and **declarative vs. imperative infrastructure**. Plan for **25–30 minutes** on an **Azure for Students** account—the default stack is sized to stay live 24/7 for a **full 12 months** (~CA$88–$91/year including GitHub Actions CI/CD, leaving ~CA$50+ of headroom inside the ~CA$143 [US$100] yearly student credit).
 
 > **Important:** Azure for Students is strictly for learning and personal projects—never host a paying client's application on it. See [Where to Go Next: Customer Production Profiles](#where-to-go-next-customer-production-profiles-cad) at the end when you are ready to deploy on a customer's own Azure subscription.
 
@@ -209,9 +209,9 @@ The default `development` environment is sized so you can leave it live 24/7 for
 | **Azure SQL Database** | Free Offer (`GP_S_Gen5_2`, `AutoPause` on limit) | CA$0.00 | CA$0 |
 | **VNet, NSGs & Service Endpoints** | `Microsoft.Sql` & `Microsoft.KeyVault` | CA$0.00 | CA$0 |
 | **Key Vault & State Storage** | Standard Key Vault + LRS encrypted state blob | <CA$0.10 | <CA$1 |
-| **Log Analytics Workspace** | 30-day free retention, hard-capped at `0.023` GB/day (23 MB/day) | ~CA$0.25–$2.75 (hard cap) | ~CA$3–$33 (worst-case ceiling) |
+| **Log Analytics Workspace** | Disabled by default (live console streaming via `az containerapp logs show` is free) | CA$0.00 | CA$0 |
 | **GitHub Actions CI/CD** | `ubuntu-latest` hosted runners (unlimited free on public repos; 2,000 free min/mo on private repos; ~CA$0.011/min only if exceeded). Optional scale-to-zero ACA Job runner shares the 180k vCPU-s free grant (~CA$0–$3/yr). | CA$0.00 | CA$0–$3 |
-| **Total (24/7 for 1 Year)** | | **~CA$7.50–$10/mo** | **~CA$91–$124/yr** *(fits inside ~CA$143 credit)* |
+| **Total (24/7 for 1 Year)** | | **~CA$7.30/mo** | **~CA$88–$91/yr** *(~CA$50+ cushion under ~CA$143 credit)* |
 
 ---
 
@@ -247,7 +247,7 @@ When you build an application for a real customer, deploy to the **customer's ow
 
 | Profile (`profiles/*.tfvars`) | Est. Monthly Cost (CAD)* | Target Client & Key Differences vs. Development |
 | --- | --- | --- |
-| **Development** (`infra/environments/development`) | **~CA$7.50–$10/mo** (~CA$91–$124/yr) | Survives 12 months on Azure for Students (including GitHub Actions): `min=0`/`max=1`, ACR Basic, SQL Free Offer, 23 MB/day log cap, free VNet Service Endpoints, Budgets off (`MS-AZR-0170P` unsupported). |
+| **Development** (`infra/environments/development`) | **~CA$7.30/mo** (~CA$88–$91/yr) | Survives 12 months on Azure for Students with ~CA$50+ cushion (including GitHub Actions): `min=0`/`max=1`, ACR Basic, SQL Free Offer, Log Analytics off (streaming logs free), free VNet Service Endpoints, Budgets off (`MS-AZR-0170P` unsupported). |
 | **Small Shop** (`small-shop.tfvars`) | **~CA$35–$65/mo** | Smaller businesses needing compliant commercial hosting on a tight budget: ACR Basic + free VNet Service Endpoints, SQL `S0` (~CA$22/mo flat, 7-day PITR; or `Basic` ~CA$7/mo), `min=0` overnight scale-to-zero (bump to `1` for ~CA$20–$35/mo if zero cold starts are preferred), Key Vault purge protection, App Insights, **Budgets as Code (CA$85/mo)**. |
 | **Security Premium** (`security-premium.tfvars`, default) | **~CA$185–$275/mo** | Businesses with stricter security & audit requirements (clinics, accounting/legal firms, B2B SaaS): **Private Endpoints + Private DNS** on ACR Premium (~CA$72/mo, zone-redundant, export disabled), Key Vault, and SQL (`public_network_access_enabled = false`), Zone-Redundant ACA (`min=1`, zero cold starts), SQL `S1` (~CA$43/mo) with **35-day PITR, 5-year LTR, in-Canada Geo-Redundant backups (`canadaeast`), and SQL Security Auditing**, 90-day audit diagnostics, optional scale-to-zero VNet GitHub Runner (~CA$0–$5/mo) for pushing to Private ACR, **Budgets as Code (CA$325/mo)**. |
 

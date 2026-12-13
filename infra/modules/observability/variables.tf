@@ -19,6 +19,12 @@ variable "resource_group_name" {
   description = "Resource Group name."
 }
 
+variable "enable_log_analytics" {
+  type        = bool
+  description = "Provision a Log Analytics Workspace (disable in Development for $0 streaming-only Container Apps logs)."
+  default     = true
+}
+
 variable "retention_in_days" {
   type        = number
   description = "Log Analytics and Application Insights retention in days (30 days included free)."

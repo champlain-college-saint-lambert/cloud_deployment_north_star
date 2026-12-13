@@ -15,10 +15,10 @@ output "server_fqdn" {
 
 output "database_id" {
   description = "Resource ID of the Azure SQL Database."
-  value       = azurerm_mssql_database.this.id
+  value       = local.database_id
 }
 
 output "database_name" {
   description = "Name of the Azure SQL Database."
-  value       = azurerm_mssql_database.this.name
+  value       = local.database_name
 }

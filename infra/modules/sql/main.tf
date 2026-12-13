@@ -1,5 +1,7 @@
 locals {
   is_serverless = startswith(var.sku_name, "GP_S_")
+  database_id   = var.free_limit_enabled ? azapi_resource.free_database[0].id : azurerm_mssql_database.this[0].id
+  database_name = var.free_limit_enabled ? azapi_resource.free_database[0].name : azurerm_mssql_database.this[0].name
 }
 
 resource "azurerm_mssql_server" "this" {
@@ -53,7 +55,46 @@ resource "azurerm_private_endpoint" "this" {
   }
 }
 
+# Azure SQL Free Offer database via AzAPI (`azurerm_mssql_database` v5.16.0 does not yet expose
+# `useFreeLimit` / `freeLimitExhaustionBehavior`). Automatically pauses on limit exhaustion ($0/mo).
+resource "azapi_resource" "free_database" {
+  count     = var.free_limit_enabled ? 1 : 0
+  type      = "Microsoft.Sql/servers/databases@2023-08-01"
+  name      = var.database_name
+  parent_id = azurerm_mssql_server.this.id
+  location  = var.location
+  tags      = var.tags
+
+  body = {
+    sku = {
+      name     = "GP_S_Gen5"
+      tier     = "GeneralPurpose"
+      family   = "Gen5"
+      capacity = 2
+    }
+    properties = {
+      collation                        = "SQL_Latin1_General_CP1_CI_AS"
+      maxSizeBytes                     = var.max_size_gb * 1073741824
+      minCapacity                      = var.min_capacity
+      autoPauseDelay                   = var.auto_pause_delay_in_minutes
+      useFreeLimit                     = true
+      freeLimitExhaustionBehavior      = var.free_limit_exhaustion_behavior
+      requestedBackupStorageRedundancy = var.storage_account_type
+      zoneRedundant                    = false
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.is_serverless
+      error_message = "Azure SQL free_limit_enabled requires a General Purpose Serverless SKU (e.g., GP_S_Gen5_2)."
+    }
+  }
+}
+
+# Standard / Production Azure SQL Database via native azurerm_mssql_database.
 resource "azurerm_mssql_database" "this" {
+  count                = var.free_limit_enabled ? 0 : 1
   name                 = var.database_name
   server_id            = azurerm_mssql_server.this.id
   collation            = "SQL_Latin1_General_CP1_CI_AS"
@@ -61,10 +102,6 @@ resource "azurerm_mssql_database" "this" {
   max_size_gb          = var.max_size_gb
   storage_account_type = var.storage_account_type
   zone_redundant       = var.zone_redundant
-
-  # Azure SQL Free Offer (100,000 vCore-s + 32 GB/mo free, auto-pauses on exhaustion).
-  free_limit_enabled             = var.free_limit_enabled ? true : null
-  free_limit_exhaustion_behavior = var.free_limit_enabled ? var.free_limit_exhaustion_behavior : null
 
   # Serverless compute settings apply only to GP_S_* SKUs.
   auto_pause_delay_in_minutes = local.is_serverless ? var.auto_pause_delay_in_minutes : null
@@ -86,19 +123,12 @@ resource "azurerm_mssql_database" "this" {
   }
 
   tags = var.tags
-
-  lifecycle {
-    precondition {
-      condition     = !var.free_limit_enabled || local.is_serverless
-      error_message = "Azure SQL free_limit_enabled requires a General Purpose Serverless SKU (e.g., GP_S_Gen5_2)."
-    }
-  }
 }
 
 resource "azurerm_monitor_diagnostic_setting" "database" {
   count                      = var.enable_diagnostics ? 1 : 0
   name                       = "diag-${var.database_name}"
-  target_resource_id         = azurerm_mssql_database.this.id
+  target_resource_id         = local.database_id
   log_analytics_workspace_id = var.log_analytics_workspace_id
 
   enabled_log {

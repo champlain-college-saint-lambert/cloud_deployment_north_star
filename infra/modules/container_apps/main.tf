@@ -43,6 +43,7 @@ resource "azurerm_container_app_environment" "this" {
   name                               = "cae-${var.name_prefix}"
   location                           = var.location
   resource_group_name                = var.resource_group_name
+  logs_destination                   = var.log_analytics_workspace_id != null ? "log-analytics" : null
   log_analytics_workspace_id         = var.log_analytics_workspace_id
   infrastructure_subnet_id           = var.infrastructure_subnet_id
   infrastructure_resource_group_name = "rg-${var.name_prefix}-aca-infra"

@@ -106,6 +106,12 @@ variable "enable_http_probes" {
   default     = false
 }
 
+variable "enable_log_analytics" {
+  type        = bool
+  description = "Disabled by default in Development (CA$0/yr; Container Apps still supports live log streaming via `az containerapp logs show`)."
+  default     = false
+}
+
 variable "enable_budget" {
   type        = bool
   description = "Keep false on Azure for Students (MS-AZR-0170P rejects Microsoft.Consumption budgets; Azure natively enforces the ~CA$140 / US$100 cap)."

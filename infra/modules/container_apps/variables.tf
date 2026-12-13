@@ -26,7 +26,8 @@ variable "infrastructure_subnet_id" {
 
 variable "log_analytics_workspace_id" {
   type        = string
-  description = "Log Analytics Workspace ID."
+  description = "Optional Log Analytics Workspace ID (null disables persistent log storage for streaming-only logs)."
+  default     = null
 }
 
 variable "acr_id" {

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Development Environment — Default Stack (~CA$7.50-$10/mo, ~CA$91-$121/year in
+# Development Environment — Default Stack (~CA$7.30/mo, ~CA$88-$91/year in
 # canadacentral; engineered to run live 24/7 for a full 12 months inside the
 # ~CA$143/yr [US$100] Azure for Students credit cap)
 # ==============================================================================
@@ -11,8 +11,8 @@
 # 3. ACR Basic (~CA$7.15/mo = ~CA$87/yr) secured with Entra ID RBAC (`admin_enabled = false`),
 #    avoiding ACR Premium (~CA$72/mo).
 # 4. Azure SQL Free Offer (GP_S_Gen5_2 Serverless, AutoPause on exhaustion -> CA$0/yr).
-# 5. Log Analytics daily ingestion hard-capped at Azure's minimum 0.023 GB/day (23 MB/day),
-#    bounding worst-case log spend to ~CA$2.75/mo (~CA$33/yr max; typically <CA$3/yr).
+# 5. Log Analytics disabled by default (`enable_log_analytics = false` -> CA$0/yr; live console
+#    logs remain available via `az containerapp logs show`). Toggle true if persistent logs are needed.
 # 6. Passwordless Entra ID everywhere (User-Assigned Managed Identities; zero Entra App Registrations).
 # 7. Budget module included but disabled by default (`enable_budget = false`) because Azure for Students
 #    (MS-AZR-0170P) does not support Microsoft.Consumption budgets and enforces its ~CA$143 (US$100) limit natively.
@@ -66,11 +66,12 @@ module "network" {
 module "observability" {
   source = "../../modules/observability"
 
+  enable_log_analytics        = var.enable_log_analytics
   name_prefix                 = "${local.name_prefix}-${local.suffix}"
   location                    = azurerm_resource_group.this.location
   resource_group_name         = azurerm_resource_group.this.name
   retention_in_days           = 30
-  daily_quota_gb              = 0.023 # Azure minimum (23 MB/day) — hard-caps annual log spend
+  daily_quota_gb              = 0.023
   enable_application_insights = false
   tags                        = local.tags
 }
