@@ -1,0 +1,16 @@
+<h1>Customer</h1>
+<div class="grid">
+  <section class="card">
+    <h2>Customer message</h2>
+    <code>{{ customer.method }} {{ customer.path }}</code>
+    <app-result
+      [result]="customerResult() ?? null"
+      [pending]="!customerResult()"
+    />
+  </section>
+  <section class="card">
+    <h2>Public message</h2>
+    <code>{{ publicMessage.method }} {{ publicMessage.path }}</code>
+    <app-result [result]="publicResult() ?? null" [pending]="!publicResult()" />
+  </section>
+</div>

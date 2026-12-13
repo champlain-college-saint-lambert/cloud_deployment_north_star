@@ -1,0 +1,21 @@
+<h1>API Playground</h1>
+<p>
+  Execute real REST requests. The server checks credentials and permissions,
+  even when you reach an endpoint outside its page.
+</p>
+@if (session.user()) {
+  <label
+    ><input
+      #checkbox
+      type="checkbox"
+      [checked]="omit()"
+      (change)="omit.set(checkbox.checked)"
+    />
+    Send requests without the bearer token</label
+  >
+}
+<div class="grid">
+  @for (endpoint of endpoints; track endpoint.path) {
+    <app-request [endpoint]="endpoint" [omit]="omit()" />
+  }
+</div>

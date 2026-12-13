@@ -1,0 +1,12 @@
+**
+!frontends/
+!frontends/vue/
+!frontends/vue/package.json
+!frontends/vue/package-lock.json
+!frontends/vue/index.html
+!frontends/vue/tsconfig.json
+!frontends/vue/vite.config.ts
+!frontends/vue/src/
+!frontends/vue/src/**
+!frontends/build-config.mjs
+!frontends/vue/nginx.conf

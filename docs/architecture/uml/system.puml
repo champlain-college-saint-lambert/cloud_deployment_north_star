@@ -1,0 +1,22 @@
+@startuml
+!pragma layout smetana
+skinparam componentStyle uml2
+actor Presenter
+component "Selected SPA" as SPA {
+  component "Angular\nAuthService, guards, feature pages" as Angular
+  component "Vue\nRouter meta, session, feature SFCs" as Vue
+  component "React\nRequireAccess, AuthProvider, feature TSX" as React
+}
+component "Nginx\nSPA host and API proxy" as Proxy
+component "Spring Boot or ASP.NET Core\nREST resource server" as API
+component "Trusted OIDC\nIdentity Provider" as IdP
+interface "REST /api" as Rest
+interface "OIDC discovery and OAuth" as Oidc
+Presenter --> SPA
+SPA --> Proxy : same-origin HTTPS
+Proxy --> Rest
+API - Rest
+SPA --> Oidc : redirect, token exchange, JWKS
+API --> Oidc : discovery and signing keys
+IdP - Oidc
+@enduml

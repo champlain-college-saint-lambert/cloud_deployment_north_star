@@ -1,0 +1,6 @@
+<h1>Sign in required</h1>
+<p>Sign in to continue to this page.</p>
+<button [disabled]="pending()" (click)="login()">Log in</button>
+@if (failed()) {
+  <p role="alert">Sign-in could not start. Try again.</p>
+}

@@ -1,0 +1,19 @@
+@if (pending()) {
+  <p class="pending" role="status">Sending request…</p>
+} @else if (result(); as response) {
+  <div class="result" aria-live="polite">
+    <p>
+      <strong [attr.data-status]="response.status">{{
+        response.status === null
+          ? "No HTTP response"
+          : "HTTP " + response.status
+      }}</strong>
+      · {{ response.duration }} ms · Bearer
+      {{ response.attached ? "attached" : "omitted" }}
+    </p>
+    <p>{{ explain(response) }}</p>
+    @if (response.status !== null) {
+      <pre>{{ response.body | json }}</pre>
+    }
+  </div>
+}

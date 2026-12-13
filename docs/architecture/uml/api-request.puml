@@ -1,0 +1,20 @@
+@startuml
+participant "Frontend API client" as SPA
+participant "Nginx" as Proxy
+participant "JWT resource server" as Security
+participant "Identity provider JWKS" as Keys
+participant "REST controller" as API
+SPA -> Proxy : GET /api/messages/protected\nAuthorization: Bearer access token
+Proxy -> Security : Forward HTTP request
+opt Signing key refresh is needed
+    Security -> Keys : Read public signing keys
+    Keys --> Security : JWKS
+end
+alt Token accepted
+    Security -> API : Authenticated request
+    API --> Proxy : 200 and JSON
+else Token missing or rejected
+    Security --> Proxy : 401 and Problem Details
+end
+Proxy --> SPA : API status and response body
+@enduml

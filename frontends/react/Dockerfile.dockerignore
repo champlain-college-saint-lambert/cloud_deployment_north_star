@@ -1,0 +1,12 @@
+**
+!frontends/
+!frontends/react/
+!frontends/react/package.json
+!frontends/react/package-lock.json
+!frontends/react/index.html
+!frontends/react/tsconfig.json
+!frontends/react/vite.config.ts
+!frontends/react/src/
+!frontends/react/src/**
+!frontends/build-config.mjs
+!frontends/react/nginx.conf

@@ -1,0 +1,27 @@
+@startuml
+actor Presenter
+participant "SPA and OIDC library" as SPA
+participant "Provider authorization endpoint" as Auth
+participant "Provider token endpoint" as Token
+participant "Provider discovery / JWKS" as Keys
+Presenter -> SPA : Open guarded route and choose Log in
+SPA -> Keys : Discover provider endpoints
+Keys --> SPA : Provider metadata
+note over SPA
+  OIDC client stores correlation state, nonce and PKCE verifier.
+  The SPA remembers the requested route.
+end note
+SPA -> Auth : Redirect with state, nonce and S256 challenge
+Auth -> Presenter : Hosted sign-in when needed
+Presenter --> Auth : Complete provider authentication
+Auth --> SPA : Redirect with authorization code and state
+SPA -> Token : Exchange code and PKCE verifier
+Token --> SPA : ID token and API access token
+SPA -> Keys : Read verification keys
+Keys --> SPA : Signing keys
+alt ID token verifies
+    SPA --> Presenter : Restore original route
+else Sign-in or token verification fails
+    SPA --> Presenter : Safe authentication error
+end
+@enduml

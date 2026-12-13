@@ -1,0 +1,13 @@
+**
+!frontends/
+!frontends/angular/
+!frontends/angular/package.json
+!frontends/angular/package-lock.json
+!frontends/angular/angular.json
+!frontends/angular/index.html
+!frontends/angular/tsconfig.json
+!frontends/angular/src/
+!frontends/angular/src/**
+!frontends/build-config.mjs
+!frontends/angular/nginx.conf
+frontends/angular/src/environments/environment.ts

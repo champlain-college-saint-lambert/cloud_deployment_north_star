@@ -1,0 +1,9 @@
+**
+!gradlew
+!build.gradle
+!settings.gradle
+!gradle.lockfile
+!gradle/
+!gradle/**
+!src/
+!src/**

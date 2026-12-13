@@ -1,0 +1,8 @@
+@if (failed()) {
+  <h1>Authentication error</h1>
+  <p role="alert">
+    Sign-in could not be completed. Start a new sign-in and try again.
+  </p>
+} @else {
+  <p role="status">Completing sign-in…</p>
+}

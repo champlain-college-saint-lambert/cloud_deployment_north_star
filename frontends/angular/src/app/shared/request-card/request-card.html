@@ -1,0 +1,20 @@
+<article class="card">
+  <h2>{{ endpoint().title }}</h2>
+  <code>{{ endpoint().method }} {{ endpoint().path }}</code>
+  @if (endpoint().permission; as permission) {
+    <p>
+      Requires <code>{{ permission }}</code>
+    </p>
+  } @else {
+    <p>
+      {{ endpoint().auth ? "Requires a signed-in user" : "Anonymous endpoint" }}
+    </p>
+  }
+  <p>Bearer token will be {{ willAttach() ? "attached" : "omitted" }}.</p>
+  <div class="actions">
+    <button type="button" [disabled]="pending()" (click)="execute()">
+      Execute request
+    </button>
+  </div>
+  <app-result [result]="result()" [pending]="pending()" />
+</article>

@@ -1,0 +1,16 @@
+@startuml
+!pragma layout smetana
+package "Presentation Layer" {
+    component "Message controller / Info controller" as Controller
+}
+package "Business Layer" {
+    component "MessageService" as Service
+    component "Permission definitions" as Permissions
+}
+package "Configuration" {
+    component "JWT authentication and API policies" as Security
+}
+Security --> Controller : allow request
+Controller --> Service : personalize customer message
+Security --> Permissions : apply named permissions
+@enduml

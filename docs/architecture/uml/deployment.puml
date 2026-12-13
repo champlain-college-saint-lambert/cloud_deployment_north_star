@@ -1,0 +1,22 @@
+@startuml
+!pragma layout smetana
+node "Presenter workstation" {
+    artifact "Browser SPA runtime" as Browser
+}
+node "Docker host" {
+    node "Nginx frontend container" as Front {
+        artifact "Compiled SPA and CSP"
+    }
+    node "Backend container" as Back {
+        artifact "REST API"
+    }
+}
+node "External HTTPS termination (production)" as Edge
+cloud "External OIDC provider" as IdP
+Browser --> Edge : HTTPS
+Edge --> Front : private frontend route
+Browser ..> Front : local HTTP on host port 3000
+Front --> Back : private /api/* proxy
+Browser --> IdP : hosted sign-in and OIDC calls
+Back --> IdP : HTTPS discovery and JWKS
+@enduml

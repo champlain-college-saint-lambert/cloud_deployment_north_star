@@ -1,0 +1,6 @@
+**
+!global.json
+!src/
+!src/**
+src/**/obj/
+src/**/bin/

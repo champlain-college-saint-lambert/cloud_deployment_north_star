@@ -1,0 +1,53 @@
+<a href="#main" class="skip">Skip to content</a>
+<header>
+  <div>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Angular</span>
+    </div>
+    <nav aria-label="Main navigation">
+      @for (entry of navigation(); track entry[0]) {
+        <a
+          [routerLink]="entry[0]"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          ariaCurrentWhenActive="page"
+          >{{ entry[1] }}</a
+        >
+      }
+    </nav>
+    <div class="actions">
+      <button
+        type="button"
+        class="theme-toggle"
+        [attr.aria-pressed]="darkMode()"
+        (click)="toggleTheme()"
+      >
+        Dark mode
+      </button>
+      <span role="status">{{
+        auth.isAuthenticated() ? "Signed in" : "Signed out"
+      }}</span>
+      @if (auth.isAuthenticated()) {
+        <button [disabled]="pending()" (click)="logout()">Log out</button>
+      } @else {
+        <button [disabled]="pending()" (click)="login()">Log in</button>
+      }
+    </div>
+    @if (failed()) {
+      <p role="alert">
+        The sign-in or sign-out request could not be completed. Try again.
+      </p>
+    } @else if (auth.restoreFailed() && !auth.isAuthenticated()) {
+      <p role="alert">The session could not be restored. Log in to continue.</p>
+    }
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  @if (errors.failed()) {
+    <h1>Unexpected application error</h1>
+    <p>Reload the application to try again.</p>
+  } @else {
+    <router-outlet />
+  }
+</main>

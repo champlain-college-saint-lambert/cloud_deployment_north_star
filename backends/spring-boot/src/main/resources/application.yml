@@ -1,0 +1,17 @@
+server:
+  port: 8080
+  shutdown: graceful
+  forward-headers-strategy: none
+spring:
+  web:
+    resources:
+      add-mappings: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER:https://identity.example.invalid/}
+          audiences: ${OIDC_AUDIENCE:https://api.example.invalid}
+          jws-algorithms: RS256
+demo:
+  client-id: ${OIDC_CLIENT_ID:demo-spa}

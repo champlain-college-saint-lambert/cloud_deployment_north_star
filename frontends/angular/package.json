@@ -1,0 +1,41 @@
+{
+  "name": "oidc-demo-angular",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "scripts": {
+    "dev": "node ../build-config.mjs angular dev && ng serve --port 3000",
+    "build": "node ../build-config.mjs angular build && ngc --noEmit && ng build",
+    "typecheck": "node ../build-config.mjs angular dev && ngc --noEmit",
+    "test": "node ../build-config.mjs angular dev && ng test --watch=false",
+    "lint": "eslint src --max-warnings=0",
+    "format": "prettier --ignore-path ../../.gitignore --write src eslint.config.js",
+    "format:check": "prettier --ignore-path ../../.gitignore --check src eslint.config.js"
+  },
+  "dependencies": {
+    "@angular/common": "22.3.2",
+    "@angular/compiler": "22.3.2",
+    "@angular/core": "22.3.2",
+    "@angular/platform-browser": "22.3.2",
+    "@angular/router": "22.3.2",
+    "angular-auth-oidc-client": "22.0.3",
+    "rxjs": "7.8.2",
+    "tslib": "2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.0",
+    "@angular/cli": "22.3.0",
+    "@angular/compiler-cli": "22.3.2",
+    "@eslint/js": "10.0.1",
+    "angular-eslint": "22.8.0",
+    "eslint": "10.16.0",
+    "happy-dom": "21.0.4",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

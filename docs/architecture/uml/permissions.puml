@@ -1,0 +1,17 @@
+@startuml
+participant "Customer feature / API Playground" as SPA
+participant "JWT validation, purpose check\nand permission policy" as Policy
+participant "MessageController" as Controller
+participant "MessageService" as Service
+SPA -> Policy : GET /api/messages/protected/customer
+alt Bearer missing or invalid
+    Policy --> SPA : 401 Unauthorized
+else Valid bearer without read:customer
+    Policy --> SPA : 403 Forbidden
+else Valid bearer with read:customer
+    Policy -> Controller : Forward authenticated principal
+    Controller -> Service : customerMessage(subject)
+    Service --> Controller : Message for validated subject
+    Controller --> SPA : 200 and JSON
+end
+@enduml

@@ -1,0 +1,14 @@
+@startuml
+!pragma layout smetana
+artifact ".env" as Environment
+component "Docker Compose" as Compose
+component "Angular CLI or Vite build" as Build
+artifact "Compiled SPA and Nginx CSP" as Static
+component "Nginx container" as Nginx
+component "Spring Boot or ASP.NET Core" as Api
+Environment --> Compose : deployment settings
+Compose --> Build : allowlisted public build arguments
+Build --> Static : build outputs
+Static --> Nginx : copied into image
+Compose --> Api : runtime issuer, audience and token-purpose rules
+@enduml
