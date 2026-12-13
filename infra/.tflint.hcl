@@ -13,10 +13,14 @@ plugin "azurerm" {
   source  = "github.com/terraform-linters/tflint-ruleset-azurerm"
 }
 
-# `lifecycle { prevent_destroy = true }` only accepts a static literal in HCL, so enabling it
-# in shared modules would break `development` teardown (`infra-destroy.yaml`). Production
-# deletion safety is enforced via `prevent_deletion_if_contains_resources = true`, Key Vault
-# purge protection, and GitHub Environment required reviewers.
+# Disabled ONLY in this shared teaching repository because `lifecycle { prevent_destroy = true }`
+# requires a static boolean literal in HCL and would block `development` teardown (`infra-destroy.yaml`).
+#
+# IMPORTANT FOR CUSTOMER PRODUCTION DEPLOYMENTS:
+# When hosting real client production data, RE-ENABLE this rule (or use a separate production
+# `.tflint.hcl` with `enabled = true`) and add `lifecycle { prevent_destroy = true }` on all
+# stateful resources (`azurerm_key_vault`, `azurerm_mssql_server`, `azurerm_mssql_database`),
+# alongside Azure `CanNotDelete` resource locks, Key Vault purge protection, and required reviewers.
 rule "azurerm_resources_missing_prevent_destroy" {
   enabled = false
 }
