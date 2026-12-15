@@ -60,6 +60,7 @@ jobs:
       OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
       OIDC_SCOPES: ${{ vars.OIDC_SCOPES || 'openid profile email' }}
       OIDC_ENDPOINT_ORIGINS: ${{ vars.OIDC_ENDPOINT_ORIGINS }}
+      AZURE_EXTENSION_USE_DYNAMIC_INSTALL: yes_without_prompt
 
     steps:
       - uses: actions/checkout@v6
@@ -74,9 +75,9 @@ jobs:
       - name: Discover live Azure deployment coordinates
         id: discover
         run: |
-          RG_NAME="$(az group list --query "[?tags.project=='${PROJECT_NAME}' && tags.environment=='${TARGET_ENV}'].name | [0]" -o tsv)"
+          RG_NAME="$(az group list --query "[?tags.project=='${PROJECT_NAME}' && tags.environment=='${TARGET_ENV}' && tags.managed_by=='opentofu'].name | [0]" -o tsv)"
           if [[ -z "$RG_NAME" ]]; then
-            echo "::error::No Resource Group found for project='${PROJECT_NAME}', environment='${TARGET_ENV}'. Run Infrastructure Plan & Deploy first."
+            echo "::error::No OpenTofu Resource Group found for project='${PROJECT_NAME}', environment='${TARGET_ENV}'. Run Infrastructure Plan & Deploy first."
             exit 1
           fi
 
@@ -86,10 +87,26 @@ jobs:
           FRONTEND_APP="$(az containerapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-frontend')].name | [0]" -o tsv)"
           BACKEND_APP="$(az containerapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-backend')].name | [0]" -o tsv)"
 
+          if [[ -z "$ACR_NAME" || -z "$ACR_LOGIN_SERVER" || -z "$FRONTEND_APP" || -z "$BACKEND_APP" ]]; then
+            echo "::error::Missing required resources in '${RG_NAME}' (ACR='${ACR_NAME}', ACR_LOGIN_SERVER='${ACR_LOGIN_SERVER}', FRONTEND_APP='${FRONTEND_APP}', BACKEND_APP='${BACKEND_APP}')."
+            exit 1
+          fi
+
           FRONTEND_FQDN="$(az containerapp show --name "$FRONTEND_APP" --resource-group "$RG_NAME" --query "properties.configuration.ingress.fqdn" -o tsv)"
           BACKEND_FQDN="$(az containerapp show --name "$BACKEND_APP" --resource-group "$RG_NAME" --query "properties.configuration.ingress.fqdn" -o tsv)"
 
+          if [[ -z "$FRONTEND_FQDN" || -z "$BACKEND_FQDN" ]]; then
+            echo "::error::Missing Container App ingress FQDN in '${RG_NAME}' (FRONTEND_FQDN='${FRONTEND_FQDN}', BACKEND_FQDN='${BACKEND_FQDN}')."
+            exit 1
+          fi
+
           PUBLIC_URL="${CUSTOM_PUBLIC_URL:-https://${FRONTEND_FQDN}}"
+
+          echo "Discovered deployment:"
+          echo "  RG_NAME=${RG_NAME}"
+          echo "  ACR_NAME=${ACR_NAME} (${ACR_LOGIN_SERVER})"
+          echo "  FRONTEND_APP=${FRONTEND_APP} (${PUBLIC_URL})"
+          echo "  BACKEND_APP=${BACKEND_APP} (${BACKEND_FQDN})"
 
           {
             echo "rg_name=${RG_NAME}"
@@ -122,18 +139,27 @@ jobs:
         run: |
           SHORT_SHA="${IMAGE_TAG:0:12}"
           FRONTEND_IMAGE="${ACR_SERVER}/oidc-demo-${FRONTEND}:${SHORT_SHA}"
+
+          BUILD_ARGS=(
+            --build-arg "APP_PUBLIC_URL=${APP_PUBLIC_URL}"
+            --build-arg "API_UPSTREAM_SCHEME=https"
+            --build-arg "API_UPSTREAM_HOST=${BACKEND_FQDN}"
+            --build-arg "API_UPSTREAM_PORT=443"
+            --build-arg "NGINX_RESOLVER=168.63.129.16"
+          )
+
+          for oidc_var in OIDC_ISSUER OIDC_ENDPOINT_ORIGINS OIDC_CLIENT_ID OIDC_AUDIENCE OIDC_SCOPES; do
+            val="${!oidc_var:-}"
+            if [[ -n "$val" ]]; then
+              BUILD_ARGS+=(--build-arg "${oidc_var}=${val}")
+            elif [[ "$oidc_var" != "OIDC_ENDPOINT_ORIGINS" ]]; then
+              echo "::warning::${oidc_var} is unset in GitHub Environment '${TARGET_ENV}'; configure real OIDC values before testing browser sign-in."
+            fi
+          done
+
           docker build \
             -f "frontends/${FRONTEND}/Dockerfile" \
-            --build-arg APP_PUBLIC_URL="$APP_PUBLIC_URL" \
-            --build-arg OIDC_ISSUER="$OIDC_ISSUER" \
-            --build-arg OIDC_ENDPOINT_ORIGINS="$OIDC_ENDPOINT_ORIGINS" \
-            --build-arg OIDC_CLIENT_ID="$OIDC_CLIENT_ID" \
-            --build-arg OIDC_AUDIENCE="$OIDC_AUDIENCE" \
-            --build-arg OIDC_SCOPES="$OIDC_SCOPES" \
-            --build-arg API_UPSTREAM_SCHEME="https" \
-            --build-arg API_UPSTREAM_HOST="$BACKEND_FQDN" \
-            --build-arg API_UPSTREAM_PORT="443" \
-            --build-arg NGINX_RESOLVER="168.63.129.16" \
+            "${BUILD_ARGS[@]}" \
             -t "$FRONTEND_IMAGE" \
             .
           docker push "$FRONTEND_IMAGE"
@@ -166,13 +192,22 @@ jobs:
           PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
         run: |
           echo "Verifying ${PUBLIC_URL}/healthz and ${PUBLIC_URL}/api/health ..."
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsS --max-time 10 "${PUBLIC_URL}/healthz" >/dev/null && \
-               curl -fsS --max-time 10 "${PUBLIC_URL}/api/health" >/dev/null; then
+          for attempt in $(seq 1 12); do
+            HEALTHZ_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${PUBLIC_URL}/healthz" || echo "000")"
+            API_HEALTH_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${PUBLIC_URL}/api/health" || echo "000")"
+            echo "Attempt ${attempt}/12: /healthz=${HEALTHZ_CODE}, /api/health=${API_HEALTH_CODE}"
+            if [[ "$HEALTHZ_CODE" =~ ^2 ]] && [[ "$API_HEALTH_CODE" =~ ^2 ]]; then
               echo "Smoke check PASSED!"
+              {
+                echo "## Application Deployment Summary (${TARGET_ENV})"
+                echo "- **Frontend URL:** ${PUBLIC_URL}"
+                echo "- **Backend Image:** \`${BACKEND_IMAGE}\`"
+                echo "- **Frontend Image:** \`${FRONTEND_IMAGE}\`"
+                echo "- **OIDC Callback URL:** \`${PUBLIC_URL}/callback\`"
+                echo "- **OIDC Logout / Origin URL:** \`${PUBLIC_URL}/\`"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            echo "Waiting for revision warm-up (attempt ${attempt}/6)..."
             sleep 10
           done
           echo "::error::Live smoke check failed for ${PUBLIC_URL}"

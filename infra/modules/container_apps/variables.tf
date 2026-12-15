@@ -40,14 +40,22 @@ variable "key_vault_id" {
   description = "Resource ID of the Key Vault."
 }
 
+variable "enable_sql" {
+  type        = bool
+  description = "Inject AZURE_SQL_SERVER and AZURE_SQL_DATABASE into the backend Container App."
+  default     = true
+}
+
 variable "sql_server_fqdn" {
   type        = string
   description = "Azure SQL Server FQDN exposed to the backend app."
+  default     = null
 }
 
 variable "sql_database_name" {
   type        = string
   description = "Azure SQL Database name exposed to the backend app."
+  default     = null
 }
 
 variable "internal_load_balancer_enabled" {

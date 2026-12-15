@@ -127,13 +127,36 @@ echo "    Caller OID   : ${CALLER_OBJECT_ID}"
 
 echo ""
 echo "==> Preflight 1: Checking Azure Policy region restrictions (resources & resource groups)..."
-ALLOWED_RESOURCE_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && !contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
-ALLOWED_RG_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
+RESOURCE_POLICIES_JSON="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && !contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value" -o json 2>/dev/null || echo "[]")"
+RG_POLICIES_JSON="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value" -o json 2>/dev/null || echo "[]")"
+
+intersect_allowed_regions() {
+  python3 -c '
+import json, sys
+lists = json.load(sys.stdin)
+sets = []
+for lst in lists:
+    if isinstance(lst, list):
+        items = {str(x).strip().lower() for x in lst if str(x).strip() and str(x).strip().lower() != "global"}
+        if items:
+            sets.append(items)
+if not sets:
+    sys.exit(0)
+common = set.intersection(*sets)
+for r in sorted(common):
+    print(r)
+' <<< "$1"
+}
+
+ALLOWED_RESOURCE_REGIONS="$(intersect_allowed_regions "$RESOURCE_POLICIES_JSON")"
+ALLOWED_RG_REGIONS="$(intersect_allowed_regions "$RG_POLICIES_JSON")"
 
 if [[ -n "$ALLOWED_RG_REGIONS" ]]; then
-  echo "    Policy-restricted Resource Group regions detected:"
+  echo "    Policy-restricted Resource Group regions (effective intersection):"
   while IFS= read -r region; do
-    [[ -n "$region" ]] && printf '      - %s\n' "$region"
+    if [[ -n "$region" ]]; then
+      printf '      - %s\n' "$region"
+    fi
   done <<< "$ALLOWED_RG_REGIONS"
   if ! grep -iqx "$RG_LOCATION" <<< "$ALLOWED_RG_REGIONS"; then
     echo "Error: Resource Group region '${RG_LOCATION}' is NOT allowed. Pass --rg-location with one of the regions above." >&2
@@ -143,12 +166,14 @@ if [[ -n "$ALLOWED_RG_REGIONS" ]]; then
 fi
 
 if [[ -n "$ALLOWED_RESOURCE_REGIONS" ]]; then
-  echo "    Policy-restricted Resource regions detected:"
+  echo "    Policy-restricted Resource regions (effective intersection):"
   while IFS= read -r region; do
-    [[ -n "$region" ]] && printf '      - %s\n' "$region"
+    if [[ -n "$region" ]]; then
+      printf '      - %s\n' "$region"
+    fi
   done <<< "$ALLOWED_RESOURCE_REGIONS"
   if ! grep -iqx "$LOCATION" <<< "$ALLOWED_RESOURCE_REGIONS"; then
-    echo "Error: Resource region '${LOCATION}' is NOT in your subscription's Allowed locations policy." >&2
+    echo "Error: Resource region '${LOCATION}' is NOT in the effective intersection of your subscription's Allowed locations policies." >&2
     echo "Re-run with --location <allowed-region> (keeping --rg-location ${RG_LOCATION})." >&2
     exit 1
   fi
@@ -190,6 +215,7 @@ for provider in "${PROVIDERS[@]}"; do
   fi
 done
 
+ENABLE_SQL="true"
 SQL_LOCATION="$LOCATION"
 if [[ "$ENVIRONMENT" == "development" ]]; then
   echo ""
@@ -201,7 +227,7 @@ if [[ "$ENVIRONMENT" == "development" ]]; then
     echo "    OK: Azure SQL provisioning is available in '${LOCATION}'."
   elif [[ -n "$SQL_STATUS" ]]; then
     echo "    Notice: Azure SQL provisioning is currently restricted in '${LOCATION}' (status: ${SQL_STATUS})."
-    echo "    Scanning your policy-allowed regions for an Available Azure SQL region..."
+    echo "    Scanning your effective policy-allowed regions for an Available Azure SQL region..."
     FOUND_SQL_REGION=""
     if [[ -n "$ALLOWED_RESOURCE_REGIONS" ]]; then
       while IFS= read -r candidate; do
@@ -221,7 +247,9 @@ if [[ "$ENVIRONMENT" == "development" ]]; then
       SQL_LOCATION="$FOUND_SQL_REGION"
       echo "    OK: Found Available Azure SQL region '${SQL_LOCATION}' (will print AZURE_SQL_LOCATION=${SQL_LOCATION})."
     else
-      echo "    Warning: No allowed region reported Available for Azure SQL. You may need an Azure SQL quota request in the Azure Portal."
+      ENABLE_SQL="false"
+      echo "    Notice: Zero overlapping regions allow both Azure Policy and Azure SQL capacity on this subscription."
+      echo "    Will set ENABLE_SQL=false so Container Apps, VNet, ACR, and Key Vault still deploy cleanly."
     fi
   fi
 fi
@@ -485,7 +513,11 @@ OIDC Federated Subject : ${OIDC_SUBJECT}
      RUNNER_LABEL                   = ubuntu-latest
 EOF
 
-if [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
+if [[ "$ENVIRONMENT" == "development" && "$ENABLE_SQL" == "false" ]]; then
+  cat <<EOF
+     ENABLE_SQL                     = false   # Auto-detected: zero policy-allowed regions currently support Azure SQL capacity
+EOF
+elif [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
   cat <<EOF
      AZURE_SQL_LOCATION             = ${SQL_LOCATION}   # Auto-detected: Azure SQL is restricted in ${LOCATION} on this subscription
 EOF
@@ -509,7 +541,11 @@ cat <<EOF
      gh variable set RUNNER_LABEL --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "ubuntu-latest"
 EOF
 
-if [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
+if [[ "$ENVIRONMENT" == "development" && "$ENABLE_SQL" == "false" ]]; then
+  cat <<EOF
+     gh variable set ENABLE_SQL --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "false"
+EOF
+elif [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
   cat <<EOF
      gh variable set AZURE_SQL_LOCATION --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${SQL_LOCATION}"
 EOF

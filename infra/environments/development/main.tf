@@ -113,6 +113,7 @@ module "acr" {
 }
 
 module "sql" {
+  count  = var.enable_sql ? 1 : 0
   source = "../../modules/sql"
 
   server_name                    = "sql-${local.name_prefix}-${local.suffix}"
@@ -151,8 +152,9 @@ module "container_apps" {
   acr_id                         = module.acr.id
   acr_login_server               = module.acr.login_server
   key_vault_id                   = module.key_vault.id
-  sql_server_fqdn                = module.sql.server_fqdn
-  sql_database_name              = module.sql.database_name
+  enable_sql                     = var.enable_sql
+  sql_server_fqdn                = var.enable_sql ? module.sql[0].server_fqdn : null
+  sql_database_name              = var.enable_sql ? module.sql[0].database_name : null
   internal_load_balancer_enabled = false
   zone_redundancy_enabled        = false
   mutual_tls_enabled             = true

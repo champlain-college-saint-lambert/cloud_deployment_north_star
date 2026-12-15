@@ -44,13 +44,13 @@ output "key_vault_uri" {
 }
 
 output "sql_server_fqdn" {
-  description = "Azure SQL Server FQDN (Entra ID authentication only)."
-  value       = module.sql.server_fqdn
+  description = "Azure SQL Server FQDN (Entra ID authentication only; null when enable_sql = false)."
+  value       = var.enable_sql ? module.sql[0].server_fqdn : null
 }
 
 output "sql_database_name" {
-  description = "Azure SQL Database name."
-  value       = module.sql.database_name
+  description = "Azure SQL Database name (null when enable_sql = false)."
+  value       = var.enable_sql ? module.sql[0].database_name : null
 }
 
 output "backend_identity_name" {

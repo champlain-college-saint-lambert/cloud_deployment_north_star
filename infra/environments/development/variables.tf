@@ -26,6 +26,12 @@ variable "location" {
   }
 }
 
+variable "enable_sql" {
+  type        = bool
+  description = "Provision Azure SQL Server & Free Offer Database. Set false only if college region policies and Azure for Students SQL capacity restrictions leave zero overlapping regions."
+  default     = true
+}
+
 variable "sql_location" {
   type        = string
   description = "Optional Azure region override for Azure SQL only when Azure for Students restricts SQL provisioning in canadacentral (defaults to var.location)."

@@ -153,14 +153,20 @@ resource "azurerm_container_app" "backend" {
         value = azurerm_user_assigned_identity.backend.client_id
       }
 
-      env {
-        name  = "AZURE_SQL_SERVER"
-        value = var.sql_server_fqdn
+      dynamic "env" {
+        for_each = var.enable_sql ? [1] : []
+        content {
+          name  = "AZURE_SQL_SERVER"
+          value = var.sql_server_fqdn
+        }
       }
 
-      env {
-        name  = "AZURE_SQL_DATABASE"
-        value = var.sql_database_name
+      dynamic "env" {
+        for_each = var.enable_sql ? [1] : []
+        content {
+          name  = "AZURE_SQL_DATABASE"
+          value = var.sql_database_name
+        }
       }
 
       dynamic "env" {

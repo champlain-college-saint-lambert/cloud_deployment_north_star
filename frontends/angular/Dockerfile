@@ -17,6 +17,7 @@ ARG NGINX_RESOLVER
 RUN npm run build
 
 FROM nginx:1.30.7-alpine
+RUN apk add --no-cache ca-certificates
 COPY --from=build /src/frontends/angular/.build/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /src/frontends/angular/dist/demo/browser/ /usr/share/nginx/html/
 USER nginx
