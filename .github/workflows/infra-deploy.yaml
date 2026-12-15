@@ -56,14 +56,19 @@ jobs:
       ENABLE_HTTP_PROBES: ${{ inputs.enable_http_probes }}
       # Passwordless GitHub OIDC authentication for azurerm provider, azurerm backend,
       # and OpenTofu's native azure_vault state encryption key provider.
+      # ARM_USE_CLI=false prevents azure_vault from falling back to AzureCLICredential
+      # (which fails when both ARM_SUBSCRIPTION_ID and ARM_TENANT_ID are set).
       ARM_USE_OIDC: "true"
+      ARM_USE_CLI: "false"
       ARM_USE_AZUREAD: "true"
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      # OpenTofu input variables supplied via environment (region locked to canadacentral).
+      # Production enforces canadacentral; Development defaults to canadacentral and supports
+      # AZURE_LOCATION / AZURE_RG_LOCATION when Azure for Students & college RG policies differ.
       TF_VAR_project_name: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
-      TF_VAR_location: "canadacentral"
+      TF_VAR_location: ${{ inputs.environment == 'production' && 'canadacentral' || (vars.AZURE_LOCATION || 'canadacentral') }}
+      DEV_RG_LOCATION: ${{ vars.AZURE_RG_LOCATION || 'canadacentral' }}
       TF_VAR_state_encryption_key_vault_uri: ${{ vars.STATE_ENCRYPTION_KV_URI }}
       TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
       TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
@@ -137,6 +142,8 @@ jobs:
           EXTRA_ARGS=(-var="enable_http_probes=${ENABLE_HTTP_PROBES}")
           if [[ "$TARGET_ENV" == "production" ]]; then
             EXTRA_ARGS+=(-var-file="profiles/${PROD_PROFILE}.tfvars")
+          else
+            EXTRA_ARGS+=(-var="resource_group_location=${DEV_RG_LOCATION}")
           fi
 
           # Remove empty optional TF_VAR_* so OpenTofu uses declared defaults cleanly.
