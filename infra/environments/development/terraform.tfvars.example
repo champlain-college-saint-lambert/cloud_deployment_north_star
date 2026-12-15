@@ -1,7 +1,11 @@
 # Copy to terraform.tfvars (gitignored) or pass via GitHub Environment variables.
 project_name = "oidcdemo"
 
-# Locked to canadacentral (must be permitted by your Azure for Students Allowed locations policy).
+# Resource Group metadata region (canadacentral satisfies North American college RG policies).
+resource_group_location = "canadacentral"
+
+# Resource deployment region (defaults to canadacentral; set to an Azure for Students allowed region
+# such as francecentral or germanywestcentral if Microsoft restricts your subscription).
 location = "canadacentral"
 
 # Output by scripts/bootstrap-azure.sh (OpenTofu client-side state & plan encryption).

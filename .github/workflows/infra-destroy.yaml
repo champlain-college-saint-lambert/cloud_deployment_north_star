@@ -44,15 +44,15 @@ jobs:
       TARGET_ENV: ${{ inputs.environment }}
       PROD_PROFILE: ${{ inputs.production_profile }}
       CONFIRM_TEXT: ${{ inputs.confirm }}
+      # ARM_SUBSCRIPTION_ID is intentionally omitted (passed via TF_VAR_subscription_id and
+      # -backend-config="subscription_id=...") to avoid opentofu/opentofu#3520 with azure_vault.
       ARM_USE_OIDC: "true"
-      ARM_USE_CLI: "false"
       ARM_USE_AZUREAD: "true"
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_project_name: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
-      TF_VAR_location: ${{ inputs.environment == 'production' && 'canadacentral' || (vars.AZURE_LOCATION || 'canadacentral') }}
-      DEV_RG_LOCATION: ${{ vars.AZURE_RG_LOCATION || 'canadacentral' }}
+      TF_VAR_location: "canadacentral"
       TF_VAR_state_encryption_key_vault_uri: ${{ vars.STATE_ENCRYPTION_KV_URI }}
       TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
       TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
@@ -87,11 +87,23 @@ jobs:
       - name: OpenTofu Init
         working-directory: infra/environments/${{ inputs.environment }}
         env:
+          TFSTATE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           TFSTATE_RG: ${{ vars.TFSTATE_RESOURCE_GROUP }}
           TFSTATE_SA: ${{ vars.TFSTATE_STORAGE_ACCOUNT }}
           TFSTATE_CONTAINER: ${{ vars.TFSTATE_CONTAINER }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
+          unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
+          SEP='?'; [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *"?"* ]] && SEP='&'
+          curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=api%3A%2F%2FAzureADTokenExchange" \
+            | jq -er '.value' > "${AZURE_FEDERATED_TOKEN_FILE}"
+          chmod 600 "${AZURE_FEDERATED_TOKEN_FILE}"
+
           tofu init -input=false \
+            -backend-config="subscription_id=${TFSTATE_SUBSCRIPTION_ID}" \
             -backend-config="resource_group_name=${TFSTATE_RG}" \
             -backend-config="storage_account_name=${TFSTATE_SA}" \
             -backend-config="container_name=${TFSTATE_CONTAINER}" \
@@ -101,12 +113,21 @@ jobs:
 
       - name: OpenTofu Destroy
         working-directory: infra/environments/${{ inputs.environment }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
+          unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
+          SEP='?'; [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *"?"* ]] && SEP='&'
+          curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=api%3A%2F%2FAzureADTokenExchange" \
+            | jq -er '.value' > "${AZURE_FEDERATED_TOKEN_FILE}"
+          chmod 600 "${AZURE_FEDERATED_TOKEN_FILE}"
+
           EXTRA_ARGS=()
           if [[ "$TARGET_ENV" == "production" ]]; then
             EXTRA_ARGS+=(-var-file="profiles/${PROD_PROFILE}.tfvars")
-          else
-            EXTRA_ARGS+=(-var="resource_group_location=${DEV_RG_LOCATION}")
           fi
           for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
@@ -116,3 +137,7 @@ jobs:
             fi
           done
           tofu destroy -input=false -auto-approve "${EXTRA_ARGS[@]}"
+
+      - name: Clean up OIDC token file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/azure-oidc.token"

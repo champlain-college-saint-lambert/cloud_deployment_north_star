@@ -11,27 +11,33 @@
 #   ./scripts/bootstrap-azure.sh \
 #     --env development \
 #     --repo owner/cloud_deployment_north_star \
+#     [--location francecentral] \
+#     [--rg-location canadacentral] \
 #     [--project oidcdemo]
 #
-# All resources are locked to the 'canadacentral' region for Canadian data residency.
+# Production is locked exclusively to 'canadacentral'. Development defaults to
+# 'canadacentral' and accepts --location / --rg-location when Azure for Students
+# and college management-group policies assign different allowed regions.
 
 set -euo pipefail
 
 ENVIRONMENT=""
 LOCATION="canadacentral"
+RG_LOCATION="canadacentral"
 GITHUB_REPO=""
 PROJECT="oidcdemo"
 
 usage() {
   cat <<'EOF'
-Usage: bootstrap-azure.sh --env <development|production> --repo <owner/repo> [--project <short-name>]
+Usage: bootstrap-azure.sh --env <development|production> --repo <owner/repo> [--location <region>] [--rg-location <region>] [--project <short-name>]
 
 Options:
-  --env       Target environment: development or production
-  --repo      GitHub repository in owner/repo format (used to bind OIDC federated credential)
-  --project   Short lowercase alphanumeric project name (default: oidcdemo)
-
-Region is locked exclusively to 'canadacentral'.
+  --env          Target environment: development or production
+  --repo         GitHub repository in owner/repo format (used to bind OIDC federated credential)
+  --location     Azure region for resources (default: canadacentral; locked to canadacentral in production)
+  --rg-location  Azure region for the Resource Group metadata (default: canadacentral; useful when a college
+                 management group restricts Resource Groups to Canada while Azure for Students restricts resources elsewhere)
+  --project      Short lowercase alphanumeric project name (default: oidcdemo)
 EOF
   exit 1
 }
@@ -39,13 +45,8 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --env) ENVIRONMENT="${2:-}"; shift 2 ;;
-    --location)
-      if [[ "${2:-}" != "canadacentral" ]]; then
-        echo "Error: Deployments are restricted exclusively to 'canadacentral' (got '${2:-}')." >&2
-        exit 1
-      fi
-      shift 2
-      ;;
+    --location) LOCATION="${2:-}"; shift 2 ;;
+    --rg-location) RG_LOCATION="${2:-}"; shift 2 ;;
     --repo) GITHUB_REPO="${2:-}"; shift 2 ;;
     --project) PROJECT="${2:-}"; shift 2 ;;
     -h|--help) usage ;;
@@ -56,6 +57,11 @@ done
 if [[ "$ENVIRONMENT" != "development" && "$ENVIRONMENT" != "production" ]]; then
   echo "Error: --env must be 'development' or 'production'." >&2
   usage
+fi
+
+if [[ "$ENVIRONMENT" == "production" && ( "$LOCATION" != "canadacentral" || "$RG_LOCATION" != "canadacentral" ) ]]; then
+  echo "Error: Production deployments are restricted exclusively to 'canadacentral'." >&2
+  exit 1
 fi
 
 if [[ -z "$GITHUB_REPO" ]]; then
@@ -99,21 +105,35 @@ echo "    Tenant ID    : ${TENANT_ID}"
 echo "    Caller OID   : ${CALLER_OBJECT_ID}"
 
 echo ""
-echo "==> Preflight 1: Checking Azure Policy region restrictions (Azure for Students)..."
-ALLOWED_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
-if [[ -n "$ALLOWED_REGIONS" ]]; then
-  echo "    Policy-restricted regions detected on this subscription:"
+echo "==> Preflight 1: Checking Azure Policy region restrictions (resources & resource groups)..."
+ALLOWED_RESOURCE_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && !contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
+ALLOWED_RG_REGIONS="$(az policy assignment list --query "[?parameters.listOfAllowedLocations.value != null && contains(policyDefinitionId, 'e765b5de-1225-4ba3-bd56-1ac6695af988')].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)"
+
+if [[ -n "$ALLOWED_RG_REGIONS" ]]; then
+  echo "    Policy-restricted Resource Group regions detected:"
   while IFS= read -r region; do
     [[ -n "$region" ]] && printf '      - %s\n' "$region"
-  done <<< "$ALLOWED_REGIONS"
-  if ! grep -iqx "$LOCATION" <<< "$ALLOWED_REGIONS"; then
-    echo "Error: Region '${LOCATION}' is NOT in your subscription's Allowed locations policy." >&2
-    echo "Re-run with one of the allowed regions listed above." >&2
+  done <<< "$ALLOWED_RG_REGIONS"
+  if ! grep -iqx "$RG_LOCATION" <<< "$ALLOWED_RG_REGIONS"; then
+    echo "Error: Resource Group region '${RG_LOCATION}' is NOT allowed. Pass --rg-location with one of the regions above." >&2
     exit 1
   fi
-  echo "    OK: '${LOCATION}' is allowed."
+  echo "    OK: Resource Group region '${RG_LOCATION}' is allowed."
+fi
+
+if [[ -n "$ALLOWED_RESOURCE_REGIONS" ]]; then
+  echo "    Policy-restricted Resource regions detected:"
+  while IFS= read -r region; do
+    [[ -n "$region" ]] && printf '      - %s\n' "$region"
+  done <<< "$ALLOWED_RESOURCE_REGIONS"
+  if ! grep -iqx "$LOCATION" <<< "$ALLOWED_RESOURCE_REGIONS"; then
+    echo "Error: Resource region '${LOCATION}' is NOT in your subscription's Allowed locations policy." >&2
+    echo "Re-run with --location <allowed-region> (keeping --rg-location ${RG_LOCATION})." >&2
+    exit 1
+  fi
+  echo "    OK: Resource region '${LOCATION}' is allowed."
 else
-  echo "    No subscription-level Allowed locations policy detected."
+  echo "    No resource-level Allowed locations policy detected."
 fi
 
 echo ""
@@ -174,10 +194,10 @@ STATE_KEY_NAME="tofu-state-${ENVIRONMENT}"
 GH_IDENTITY="id-${PROJECT}-gh-${ENV_SHORT}"
 
 echo ""
-echo "==> Creating bootstrap Resource Group: ${STATE_RG}"
+echo "==> Creating bootstrap Resource Group: ${STATE_RG} (region: ${RG_LOCATION})"
 az group create \
   --name "$STATE_RG" \
-  --location "$LOCATION" \
+  --location "$RG_LOCATION" \
   --tags project="$PROJECT" environment="$ENVIRONMENT" managed_by="bootstrap-script" \
   -o none
 
@@ -338,6 +358,8 @@ Bootstrap complete for environment: ${ENVIRONMENT}
      AZURE_CLIENT_ID                = ${GH_CLIENT_ID}
      AZURE_TENANT_ID                = ${TENANT_ID}
      AZURE_SUBSCRIPTION_ID          = ${SUBSCRIPTION_ID}
+     AZURE_LOCATION                 = ${LOCATION}
+     AZURE_RG_LOCATION              = ${RG_LOCATION}
      PROJECT_NAME                   = ${PROJECT}
      TFSTATE_RESOURCE_GROUP         = ${STATE_RG}
      TFSTATE_STORAGE_ACCOUNT        = ${STATE_SA}
@@ -348,7 +370,7 @@ Bootstrap complete for environment: ${ENVIRONMENT}
      ENTRA_SQL_ADMIN_OBJECT_ID      = ${GH_PRINCIPAL_ID}
      RUNNER_LABEL                   = ubuntu-latest
 
-   (Region is enforced in code as 'canadacentral' — no AZURE_LOCATION variable needed.)
+   (Production always enforces 'canadacentral'; Development uses AZURE_LOCATION + AZURE_RG_LOCATION.)
 
    Also configure OIDC application values in the GitHub Environment:
      Variables: OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_SCOPES, OIDC_ENDPOINT_ORIGINS

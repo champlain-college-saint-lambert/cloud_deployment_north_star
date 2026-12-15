@@ -1,3 +1,9 @@
+variable "subscription_id" {
+  type        = string
+  description = "Target Azure subscription ID (passed explicitly to azurerm/azapi providers instead of ARM_SUBSCRIPTION_ID to avoid opentofu#3520 with azure_vault encryption)."
+  default     = null
+}
+
 variable "project_name" {
   type        = string
   description = "Short lowercase project identifier (3-10 alphanumeric chars)."

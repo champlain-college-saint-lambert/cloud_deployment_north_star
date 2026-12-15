@@ -2,6 +2,10 @@ terraform {
   required_version = "= 1.13.11"
 
   required_providers {
+    azapi = {
+      source  = "azure/azapi"
+      version = "= 2.14.0"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "= 5.16.0"
@@ -20,7 +24,13 @@ terraform {
   }
 }
 
+provider "azapi" {
+  subscription_id = var.subscription_id
+}
+
 provider "azurerm" {
+  subscription_id = var.subscription_id
+
   # AzureRM v5 defaults resource_provider_registrations to "none", avoiding policy failures
   # on school-managed Azure for Students subscriptions by registering only required namespaces.
   resource_provider_registrations = "none"

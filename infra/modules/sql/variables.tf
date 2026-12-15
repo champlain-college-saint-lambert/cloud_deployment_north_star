@@ -16,13 +16,8 @@ variable "database_name" {
 
 variable "location" {
   type        = string
-  description = "Azure region (restricted exclusively to canadacentral)."
+  description = "Azure region."
   default     = "canadacentral"
-
-  validation {
-    condition     = var.location == "canadacentral"
-    error_message = "Deployments are restricted exclusively to the 'canadacentral' region."
-  }
 }
 
 variable "resource_group_name" {

@@ -2,7 +2,7 @@
 
 ## Overview
 
-In this guide, you will deploy this repository's default **`development`** environment—web frontend, backend API, container registry, secret store, and Azure SQL database—into Microsoft Azure (`canadacentral`, Toronto) using **OpenTofu** (an open-source Infrastructure-as-Code tool) and **GitHub Actions**. Along the way, you will learn three core Infrastructure-as-Code (IaC) fundamentals: **how state files track cloud resources**, **how variables, outputs, and secrets stay separated**, and **declarative vs. imperative infrastructure**. Plan for **25–30 minutes** on an **Azure for Students** account—the default stack is sized to stay live 24/7 for a **full 12 months** (~CA$88–$91/year including GitHub Actions CI/CD, leaving ~CA$50+ of headroom inside the ~CA$143 [US$100] yearly student credit).
+In this guide, you will deploy this repository's default **`development`** environment—web frontend, backend API, container registry, secret store, and Azure SQL database into Microsoft Azure (`canadacentral`, Toronto) using **OpenTofu** (an open-source Infrastructure-as-Code tool) and **GitHub Actions**. Along the way, you will learn three core Infrastructure-as-Code (IaC) fundamentals: **how state files track cloud resources**, **how variables, outputs, and secrets stay separated**, and **declarative vs. imperative infrastructure**. Plan for **25–30 minutes** on an **Azure for Students** account—the default stack is sized to stay live 24/7 for a **full 12 months** (~CA$88–$91/year including GitHub Actions CI/CD, leaving ~CA$50+ of headroom inside the ~CA$143 [US$100] yearly student credit).
 
 > **Important:** Azure for Students is strictly for learning and personal projects—never host a paying client's application on it. See [Where to Go Next: Customer Production Profiles](#where-to-go-next-customer-production-profiles-cad) at the end when you are ready to deploy on a customer's own Azure subscription.
 
@@ -41,22 +41,25 @@ Run the bootstrap script from the repository root, replacing `YOUR_GITHUB_USERNA
 
 ```bash
 # Edit the placeholders before running:
+# (If Azure for Students assigns non-Canadian resource regions such as francecentral,
+# add --location francecentral while keeping Resource Groups in canadacentral.)
 ./scripts/bootstrap-azure.sh \
   --env development \
   --repo YOUR_GITHUB_USERNAME/YOUR_REPO_NAME \
   --project YOUR_PROJECT_NAME
 ```
 
-Here is a concrete filled-in example for a student whose GitHub repository is `alice-dev/cloud_deployment_north_star`:
+Here is a concrete filled-in example (including `--location francecentral` for a student subscription whose Microsoft-assigned resource pool is in Europe while the college keeps Resource Groups in `canadacentral`):
 
 ```bash
 ./scripts/bootstrap-azure.sh \
   --env development \
+  --location francecentral \
   --repo alice-dev/cloud_deployment_north_star \
   --project oidcdemo
 ```
 
-This script locks deployment to `canadacentral`, checks whether your Azure for Students policy allows `canadacentral`, creates the state storage account, encryption key, and GitHub Actions Managed Identity, and prints a block of values you will copy into GitHub in Step 2. It is safe to re-run if it is interrupted partway through.
+This script checks both your **Resource Group** and **Resource** region policies (`--rg-location` defaults to `canadacentral`), creates the state storage account, encryption key, and GitHub Actions Managed Identity, and prints a block of values you will copy into GitHub in Step 2. It is safe to re-run if it is interrupted partway through.
 
 > **How OpenTofu tracks cloud resources (State)**
 >
@@ -82,6 +85,8 @@ Next, give GitHub Actions the values printed in Step 1 plus your OIDC identity p
 | `AZURE_CLIENT_ID` | Printed by `bootstrap-azure.sh` | `11111111-2222-3333-4444-555555555555` |
 | `AZURE_TENANT_ID` | Printed by `bootstrap-azure.sh` | `aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee` |
 | `AZURE_SUBSCRIPTION_ID` | Printed by `bootstrap-azure.sh` | `99999999-8888-7777-6666-555555555555` |
+| `AZURE_LOCATION` | Printed by `bootstrap-azure.sh` (resource region) | `francecentral` (or `canadacentral`) |
+| `AZURE_RG_LOCATION` | Printed by `bootstrap-azure.sh` (Resource Group region) | `canadacentral` |
 | `PROJECT_NAME` | Same value used in `--project` | `oidcdemo` |
 | `TFSTATE_RESOURCE_GROUP` | Printed by `bootstrap-azure.sh` | `rg-oidcdemo-tfstate-dev` |
 | `TFSTATE_STORAGE_ACCOUNT` | Printed by `bootstrap-azure.sh` | `stoidcdemodev4f9a1b` |
@@ -233,7 +238,7 @@ Because the `development` stack stays within the 12-month Azure for Students cre
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `bootstrap-azure.sh` fails with `Region 'canadacentral' is NOT in your subscription's Allowed locations policy` | Microsoft assigns each Azure for Students account a fixed subset of ~5 allowed regions, and this repo locks deployments to `canadacentral`. | Check the allowed regions printed by `bootstrap-azure.sh`. You will need either a subscription that allows `canadacentral` (e.g., Pay-As-You-Go) or instructor approval to update the `location` validation rule. |
+| `bootstrap-azure.sh` fails with `Resource region 'canadacentral' is NOT in your subscription's Allowed locations policy` or `Allowed locations for resource groups` | Microsoft assigns each Azure for Students account ~5 random resource regions (often in Europe), while a college management group may restrict *Resource Groups* to North America (`canadacentral`). | Re-run with `--location <allowed-resource-region>` (for example, `--location francecentral`) while leaving `--rg-location canadacentral` (default). Azure allows a `canadacentral` Resource Group to hold resources in `francecentral`. *(Production remains locked to `canadacentral`.)* |
 | `Infrastructure Plan & Deploy` fails with `Missing GitHub Environment variable '...'` | A variable from `bootstrap-azure.sh` was added as a *Repository* variable instead of inside the **`development`** *Environment*, or the environment name has a typo/uppercase letter. | Open **Settings → Environments → development** and verify every variable name matches Step 2 exactly. |
 | `Application Build & Deploy` fails during `docker build` with `Invalid frontend build setting: OIDC_ISSUER` | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, or `OIDC_AUDIENCE` was left blank in the `development` GitHub Environment. | Set all required OIDC variables in **Settings → Environments → development** (making sure `OIDC_ISSUER` starts with `https://`) and re-run the workflow. |
 | Browser shows an OIDC "Callback URL mismatch" error after Step 4 | The live `https://...azurecontainerapps.io/callback` URL from Step 3 was not registered in Auth0 / Authentik (or still points to `http://localhost:3000/callback`). | Copy the exact **Frontend URL** from Step 3's Job Summary and add `<FRONTEND_URL>/callback` and `<FRONTEND_URL>/` in your OIDC provider. |
