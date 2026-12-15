@@ -63,9 +63,11 @@ jobs:
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      # OpenTofu input variables supplied via environment (region locked to canadacentral).
+      # OpenTofu input variables supplied via environment (region locked to canadacentral;
+      # development optionally accepts AZURE_SQL_LOCATION if Azure for Students restricts SQL in canadacentral).
       TF_VAR_project_name: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
       TF_VAR_location: "canadacentral"
+      TF_VAR_sql_location: ${{ inputs.environment == 'development' && vars.AZURE_SQL_LOCATION || '' }}
       TF_VAR_state_encryption_key_vault_uri: ${{ vars.STATE_ENCRYPTION_KV_URI }}
       TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
       TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
@@ -130,7 +132,7 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
             TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
@@ -173,7 +175,7 @@ jobs:
           fi
 
           # Remove empty optional TF_VAR_* so OpenTofu uses declared defaults cleanly.
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
             TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
@@ -193,7 +195,7 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
             TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
@@ -218,7 +220,7 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
             TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do

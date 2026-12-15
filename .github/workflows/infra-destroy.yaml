@@ -53,6 +53,7 @@ jobs:
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_project_name: ${{ vars.PROJECT_NAME || 'oidcdemo' }}
       TF_VAR_location: "canadacentral"
+      TF_VAR_sql_location: ${{ inputs.environment == 'development' && vars.AZURE_SQL_LOCATION || '' }}
       TF_VAR_state_encryption_key_vault_uri: ${{ vars.STATE_ENCRYPTION_KV_URI }}
       TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
       TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
@@ -96,7 +97,7 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_budget_contact_emails; do
             if [[ -z "${!optional_var:-}" ]]; then
@@ -136,7 +137,7 @@ jobs:
           if [[ "$TARGET_ENV" == "production" ]]; then
             EXTRA_ARGS+=(-var-file="profiles/${PROD_PROFILE}.tfvars")
           fi
-          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+          for optional_var in TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
             TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
             TF_VAR_budget_contact_emails; do
             if [[ -z "${!optional_var:-}" ]]; then

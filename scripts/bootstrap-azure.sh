@@ -190,6 +190,42 @@ for provider in "${PROVIDERS[@]}"; do
   fi
 done
 
+SQL_LOCATION="$LOCATION"
+if [[ "$ENVIRONMENT" == "development" ]]; then
+  echo ""
+  echo "==> Preflight 3: Checking Azure SQL regional availability in '${LOCATION}'..."
+  SQL_STATUS="$(az rest --method GET \
+    --url "https://management.azure.com/subscriptions/${SUBSCRIPTION_ID}/providers/Microsoft.Sql/locations/${LOCATION}/capabilities?api-version=2025-01-01" \
+    --query "status" -o tsv 2>/dev/null || true)"
+  if [[ "$SQL_STATUS" == "Available" ]]; then
+    echo "    OK: Azure SQL provisioning is available in '${LOCATION}'."
+  elif [[ -n "$SQL_STATUS" ]]; then
+    echo "    Notice: Azure SQL provisioning is currently restricted in '${LOCATION}' (status: ${SQL_STATUS})."
+    echo "    Scanning your policy-allowed regions for an Available Azure SQL region..."
+    FOUND_SQL_REGION=""
+    if [[ -n "$ALLOWED_RESOURCE_REGIONS" ]]; then
+      while IFS= read -r candidate; do
+        if [[ -z "$candidate" || "$candidate" == "$LOCATION" || "$candidate" == "global" ]]; then
+          continue
+        fi
+        cand_status="$(az rest --method GET \
+          --url "https://management.azure.com/subscriptions/${SUBSCRIPTION_ID}/providers/Microsoft.Sql/locations/${candidate}/capabilities?api-version=2025-01-01" \
+          --query "status" -o tsv 2>/dev/null || true)"
+        if [[ "$cand_status" == "Available" ]]; then
+          FOUND_SQL_REGION="$candidate"
+          break
+        fi
+      done <<< "$ALLOWED_RESOURCE_REGIONS"
+    fi
+    if [[ -n "$FOUND_SQL_REGION" ]]; then
+      SQL_LOCATION="$FOUND_SQL_REGION"
+      echo "    OK: Found Available Azure SQL region '${SQL_LOCATION}' (will print AZURE_SQL_LOCATION=${SQL_LOCATION})."
+    else
+      echo "    Warning: No allowed region reported Available for Azure SQL. You may need an Azure SQL quota request in the Azure Portal."
+    fi
+  fi
+fi
+
 # Deterministic globally-unique suffix derived from Subscription ID + environment (idempotent re-runs!).
 SUFFIX="$(python3 - "$SUBSCRIPTION_ID" "$ENVIRONMENT" <<'PY'
 import hashlib, sys
@@ -447,6 +483,15 @@ OIDC Federated Subject : ${OIDC_SUBJECT}
      ENTRA_SQL_ADMIN_LOGIN          = ${GH_IDENTITY}
      ENTRA_SQL_ADMIN_OBJECT_ID      = ${GH_PRINCIPAL_ID}
      RUNNER_LABEL                   = ubuntu-latest
+EOF
+
+if [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
+  cat <<EOF
+     AZURE_SQL_LOCATION             = ${SQL_LOCATION}   # Auto-detected: Azure SQL is restricted in ${LOCATION} on this subscription
+EOF
+fi
+
+cat <<EOF
 
    Fast path with GitHub CLI (requires 'gh auth login' on your fork):
      gh api -X PUT "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}" >/dev/null
@@ -462,6 +507,15 @@ OIDC Federated Subject : ${OIDC_SUBJECT}
      gh variable set ENTRA_SQL_ADMIN_LOGIN --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${GH_IDENTITY}"
      gh variable set ENTRA_SQL_ADMIN_OBJECT_ID --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${GH_PRINCIPAL_ID}"
      gh variable set RUNNER_LABEL --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "ubuntu-latest"
+EOF
+
+if [[ "$ENVIRONMENT" == "development" && "$SQL_LOCATION" != "$LOCATION" ]]; then
+  cat <<EOF
+     gh variable set AZURE_SQL_LOCATION --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${SQL_LOCATION}"
+EOF
+fi
+
+cat <<EOF
 
    Also configure OIDC application values in the GitHub Environment:
      Variables: OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_SCOPES

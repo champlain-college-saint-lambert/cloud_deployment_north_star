@@ -35,6 +35,8 @@ locals {
 
   deployer_object_id  = coalesce(var.deployer_principal_id, data.azurerm_client_config.current.object_id)
   sql_admin_object_id = coalesce(var.entra_sql_admin_object_id, data.azurerm_client_config.current.object_id)
+  sql_location        = coalesce(var.sql_location, var.location)
+  sql_same_region     = local.sql_location == var.location
 
   tags = {
     project     = var.project_name
@@ -115,7 +117,7 @@ module "sql" {
 
   server_name                    = "sql-${local.name_prefix}-${local.suffix}"
   database_name                  = "${var.project_name}db"
-  location                       = azurerm_resource_group.this.location
+  location                       = local.sql_location
   resource_group_name            = azurerm_resource_group.this.name
   tenant_id                      = data.azurerm_client_config.current.tenant_id
   entra_admin_login              = var.entra_sql_admin_login
@@ -130,11 +132,12 @@ module "sql" {
   min_capacity                   = 0.5
   pitr_retention_days            = 7
   enable_long_term_retention     = false
-  enable_service_endpoints       = true
-  allowed_subnet_id              = module.network.container_apps_subnet_id
-  enable_private_endpoint        = false
-  enable_diagnostics             = false
-  tags                           = local.tags
+  # Azure SQL VNet Service Endpoints require SQL Server and VNet subnet to share the same region.
+  enable_service_endpoints = local.sql_same_region
+  allowed_subnet_id        = local.sql_same_region ? module.network.container_apps_subnet_id : null
+  enable_private_endpoint  = false
+  enable_diagnostics       = false
+  tags                     = local.tags
 }
 
 module "container_apps" {

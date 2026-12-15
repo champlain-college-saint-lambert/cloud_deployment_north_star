@@ -26,6 +26,12 @@ variable "location" {
   }
 }
 
+variable "sql_location" {
+  type        = string
+  description = "Optional Azure region override for Azure SQL only when Azure for Students restricts SQL provisioning in canadacentral (defaults to var.location)."
+  default     = null
+}
+
 # Used exclusively by OpenTofu's encryption.tf (omitted during standard TFLint runs).
 # tflint-ignore: terraform_unused_declarations
 variable "state_encryption_key_vault_uri" {
