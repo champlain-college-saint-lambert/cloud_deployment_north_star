@@ -34,7 +34,7 @@ output "backend_app_name" {
 }
 
 output "backend_internal_fqdn" {
-  description = "Internal-only FQDN of the backend Container App (passed as API_UPSTREAM_HOST during frontend Docker build)."
+  description = "Internal-only FQDN of the backend Container App (injected as API_UPSTREAM_HOST on the frontend Container App at runtime)."
   value       = azurerm_container_app.backend.ingress[0].fqdn
 }
 

@@ -59,9 +59,12 @@ jobs:
       TF_VAR_state_encryption_key_name: ${{ vars.STATE_ENCRYPTION_KEY_NAME }}
       TF_VAR_entra_sql_admin_login: ${{ vars.ENTRA_SQL_ADMIN_LOGIN }}
       TF_VAR_entra_sql_admin_object_id: ${{ vars.ENTRA_SQL_ADMIN_OBJECT_ID }}
+      TF_VAR_app_public_url: ${{ vars.APP_PUBLIC_URL }}
       TF_VAR_oidc_issuer: ${{ vars.OIDC_ISSUER }}
       TF_VAR_oidc_client_id: ${{ vars.OIDC_CLIENT_ID }}
       TF_VAR_oidc_audience: ${{ vars.OIDC_AUDIENCE }}
+      TF_VAR_oidc_scopes: ${{ vars.OIDC_SCOPES }}
+      TF_VAR_oidc_endpoint_origins: ${{ vars.OIDC_ENDPOINT_ORIGINS }}
       TF_VAR_oidc_access_token_check: ${{ secrets.OIDC_ACCESS_TOKEN_CHECK }}
       TF_VAR_budget_contact_emails: ${{ vars.BUDGET_CONTACT_EMAILS }}
 
@@ -98,8 +101,9 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
-          for optional_var in TF_VAR_enable_sql TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
-            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+          for optional_var in TF_VAR_enable_sql TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id \
+            TF_VAR_app_public_url TF_VAR_oidc_issuer TF_VAR_oidc_client_id TF_VAR_oidc_audience \
+            TF_VAR_oidc_scopes TF_VAR_oidc_endpoint_origins TF_VAR_oidc_access_token_check \
             TF_VAR_budget_contact_emails; do
             if [[ -z "${!optional_var:-}" ]]; then
               unset "$optional_var"
@@ -138,8 +142,9 @@ jobs:
           if [[ "$TARGET_ENV" == "production" ]]; then
             EXTRA_ARGS+=(-var-file="profiles/${PROD_PROFILE}.tfvars")
           fi
-          for optional_var in TF_VAR_enable_sql TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
-            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+          for optional_var in TF_VAR_enable_sql TF_VAR_sql_location TF_VAR_entra_sql_admin_object_id \
+            TF_VAR_app_public_url TF_VAR_oidc_issuer TF_VAR_oidc_client_id TF_VAR_oidc_audience \
+            TF_VAR_oidc_scopes TF_VAR_oidc_endpoint_origins TF_VAR_oidc_access_token_check \
             TF_VAR_budget_contact_emails; do
             if [[ -z "${!optional_var:-}" ]]; then
               unset "$optional_var"

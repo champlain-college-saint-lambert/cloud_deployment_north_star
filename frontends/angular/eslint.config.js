@@ -4,7 +4,6 @@ import angular from "angular-eslint";
 import ts from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["src/environments/environment.ts"] },
   {
     files: ["src/**/*.ts"],
     extends: [

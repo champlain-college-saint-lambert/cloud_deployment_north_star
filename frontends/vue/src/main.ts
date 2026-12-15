@@ -1,13 +1,13 @@
 import { createApp } from "vue";
 import App from "./App.vue";
-import { buildConfig } from "./config";
+import { loadConfig } from "./config";
 import { createSession, sessionKey } from "./auth/session";
 import { demoRouter } from "./router";
 import StatusPage from "./features/StatusPage.vue";
 import "./styles.css";
 
 async function start() {
-  const config = buildConfig();
+  const config = await loadConfig();
   const session = createSession(config);
   let restoreFailed = false;
   try {
@@ -25,6 +25,6 @@ async function start() {
 void start().catch(() => {
   createApp(StatusPage, {
     title: "Configuration unavailable",
-    detail: "Check the frontend build configuration and public URL.",
+    detail: "Check the frontend runtime configuration and public URL.",
   }).mount("#app");
 });

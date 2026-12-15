@@ -15,7 +15,7 @@ const nginxDefaults = {
   API_UPSTREAM_SCHEME: "http",
   API_UPSTREAM_HOST: "backend",
   API_UPSTREAM_PORT: "8080",
-  NGINX_RESOLVER: "127.0.0.11",
+  NGINX_RESOLVER: "auto",
 };
 
 function check(condition, variable) {
@@ -144,24 +144,20 @@ function prepare(framework, command) {
     );
   }
   if (framework === "angular") {
-    mkdirSync("src/environments", { recursive: true });
-    writeFileSync(
-      "src/environments/environment.ts",
-      `export const environment = ${JSON.stringify(env, null, 2)};\n`,
-    );
+    mkdirSync(".build", { recursive: true });
+    writeFileSync(".build/config.json", JSON.stringify(env, null, 2) + "\n");
     return;
   }
   const args = command === "dev" ? ["--port", "3000"] : ["build"];
-  const cleanEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("VITE_")),
-  );
-  for (const [key, value] of Object.entries(env))
-    cleanEnv[`VITE_${key}`] = value;
   const result = spawnSync(
     process.execPath,
     ["node_modules/vite/bin/vite.js", ...args],
     {
-      env: { ...cleanEnv, OIDC_DEV_CSP: connect },
+      env: {
+        ...process.env,
+        OIDC_DEV_CONFIG: JSON.stringify(env),
+        OIDC_DEV_CSP: connect,
+      },
       stdio: "inherit",
     },
   );

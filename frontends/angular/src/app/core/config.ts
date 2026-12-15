@@ -1,5 +1,4 @@
 import { InjectionToken } from "@angular/core";
-import { environment } from "../../environments/environment";
 
 export interface PublicConfig {
   issuer: string;
@@ -19,20 +18,43 @@ export function requireAppOrigin(publicUrl: string, origin: string): void {
   }
 }
 
-export function buildConfig(): PublicConfig {
-  const publicUrl = environment.APP_PUBLIC_URL;
-  requireAppOrigin(publicUrl, location.origin);
+function readSetting(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`Missing or invalid runtime setting: ${key}`);
+  }
+  return value;
+}
+
+export function parseConfig(
+  raw: unknown,
+  origin = location.origin,
+): PublicConfig {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid runtime configuration payload.");
+  }
+  const record = raw as Record<string, unknown>;
+  const publicUrl = readSetting(record, "APP_PUBLIC_URL");
+  requireAppOrigin(publicUrl, origin);
   return {
-    issuer: environment.OIDC_ISSUER,
-    clientId: environment.OIDC_CLIENT_ID,
-    audience: environment.OIDC_AUDIENCE,
-    scopes: environment.OIDC_SCOPES,
+    issuer: readSetting(record, "OIDC_ISSUER"),
+    clientId: readSetting(record, "OIDC_CLIENT_ID"),
+    audience: readSetting(record, "OIDC_AUDIENCE"),
+    scopes: readSetting(record, "OIDC_SCOPES"),
     publicUrl,
     callbackUrl: publicUrl + "/callback",
     logoutUrl: publicUrl + "/",
   };
 }
 
+export async function loadConfig(): Promise<PublicConfig> {
+  const response = await fetch("/config.json", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Failed to load /config.json (${response.status}).`);
+  }
+  return parseConfig(await response.json());
+}
+
 export const PUBLIC_CONFIG = new InjectionToken<PublicConfig>(
-  "Public build configuration",
+  "Public runtime configuration",
 );

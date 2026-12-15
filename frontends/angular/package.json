@@ -8,9 +8,9 @@
   },
   "scripts": {
     "dev": "node ../build-config.mjs angular dev && ng serve --port 3000",
-    "build": "node ../build-config.mjs angular build && ngc --noEmit && ng build",
-    "typecheck": "node ../build-config.mjs angular dev && ngc --noEmit",
-    "test": "node ../build-config.mjs angular dev && ng test --watch=false",
+    "build": "ngc --noEmit && ng build",
+    "typecheck": "ngc --noEmit",
+    "test": "ng test --watch=false",
     "lint": "eslint src --max-warnings=0",
     "format": "prettier --ignore-path ../../.gitignore --write src eslint.config.js",
     "format:check": "prettier --ignore-path ../../.gitignore --check src eslint.config.js"

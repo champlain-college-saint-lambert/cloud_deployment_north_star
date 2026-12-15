@@ -8,6 +8,5 @@
 !frontends/angular/tsconfig.json
 !frontends/angular/src/
 !frontends/angular/src/**
-!frontends/build-config.mjs
+!frontends/docker-entrypoint.sh
 !frontends/angular/nginx.conf
-frontends/angular/src/environments/environment.ts

@@ -1,12 +1,10 @@
 import { useAuth } from "react-oidc-context";
-import { buildConfig } from "../config";
+import type { PublicConfig } from "../config";
 import { beginSignIn, signOut, VerifiedUserManager } from "./oidc";
 
-let session:
-  | { config: ReturnType<typeof buildConfig>; manager: VerifiedUserManager }
-  | undefined;
+let session: { config: PublicConfig; manager: VerifiedUserManager } | undefined;
 
-export function initializeSession(config: ReturnType<typeof buildConfig>) {
+export function initializeSession(config: PublicConfig) {
   const manager = new VerifiedUserManager(config);
   manager.events.addAccessTokenExpired(() => manager.removeUser());
   session = { config, manager };

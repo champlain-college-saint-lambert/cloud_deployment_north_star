@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { User } from "oidc-client-ts";
-import { requireAppOrigin } from "../config";
+import { parseConfig, requireAppOrigin } from "../config";
 import { Permission } from "./permissions";
 import { bearer, can, profile } from "./token";
 import { oidcSettings, returnPath } from "./oidc";
@@ -96,5 +96,43 @@ it("rejects serving the compiled app at an unconfigured origin", () => {
   expect(() => requireAppOrigin(config.publicUrl, origin)).not.toThrow();
   expect(() =>
     requireAppOrigin(config.publicUrl, "https://other.example.org"),
+  ).toThrow(/APP_PUBLIC_URL/);
+});
+
+it("parses valid runtime config and rejects missing or mismatched values", () => {
+  const parsed = parseConfig(
+    {
+      APP_PUBLIC_URL: origin,
+      OIDC_ISSUER: config.issuer,
+      OIDC_CLIENT_ID: config.clientId,
+      OIDC_AUDIENCE: config.audience,
+      OIDC_SCOPES: config.scopes,
+    },
+    origin,
+  );
+  expect(parsed).toEqual(config);
+  expect(() =>
+    parseConfig(
+      {
+        APP_PUBLIC_URL: origin,
+        OIDC_ISSUER: config.issuer,
+        OIDC_CLIENT_ID: "   ",
+        OIDC_AUDIENCE: config.audience,
+        OIDC_SCOPES: config.scopes,
+      },
+      origin,
+    ),
+  ).toThrow(/OIDC_CLIENT_ID/);
+  expect(() =>
+    parseConfig(
+      {
+        APP_PUBLIC_URL: origin,
+        OIDC_ISSUER: config.issuer,
+        OIDC_CLIENT_ID: config.clientId,
+        OIDC_AUDIENCE: config.audience,
+        OIDC_SCOPES: config.scopes,
+      },
+      "https://other.example.org",
+    ),
   ).toThrow(/APP_PUBLIC_URL/);
 });

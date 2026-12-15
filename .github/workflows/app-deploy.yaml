@@ -131,35 +131,14 @@ jobs:
           docker push "$BACKEND_IMAGE"
           echo "BACKEND_IMAGE=${BACKEND_IMAGE}" >> "$GITHUB_ENV"
 
-      - name: Build and push frontend image (wired to internal backend HTTPS FQDN)
+      - name: Build and push frontend image (environment-agnostic 12-Factor runtime config)
         env:
           ACR_SERVER: ${{ steps.discover.outputs.acr_login_server }}
-          APP_PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
-          BACKEND_FQDN: ${{ steps.discover.outputs.backend_fqdn }}
         run: |
           SHORT_SHA="${IMAGE_TAG:0:12}"
           FRONTEND_IMAGE="${ACR_SERVER}/oidc-demo-${FRONTEND}:${SHORT_SHA}"
-
-          BUILD_ARGS=(
-            --build-arg "APP_PUBLIC_URL=${APP_PUBLIC_URL}"
-            --build-arg "API_UPSTREAM_SCHEME=https"
-            --build-arg "API_UPSTREAM_HOST=${BACKEND_FQDN}"
-            --build-arg "API_UPSTREAM_PORT=443"
-            --build-arg "NGINX_RESOLVER=auto"
-          )
-
-          for oidc_var in OIDC_ISSUER OIDC_ENDPOINT_ORIGINS OIDC_CLIENT_ID OIDC_AUDIENCE OIDC_SCOPES; do
-            val="${!oidc_var:-}"
-            if [[ -n "$val" ]]; then
-              BUILD_ARGS+=(--build-arg "${oidc_var}=${val}")
-            elif [[ "$oidc_var" != "OIDC_ENDPOINT_ORIGINS" ]]; then
-              echo "::warning::${oidc_var} is unset in GitHub Environment '${TARGET_ENV}'; configure real OIDC values before testing browser sign-in."
-            fi
-          done
-
           docker build \
             -f "frontends/${FRONTEND}/Dockerfile" \
-            "${BUILD_ARGS[@]}" \
             -t "$FRONTEND_IMAGE" \
             .
           docker push "$FRONTEND_IMAGE"
@@ -180,23 +159,47 @@ jobs:
         env:
           RG_NAME: ${{ steps.discover.outputs.rg_name }}
           FRONTEND_APP: ${{ steps.discover.outputs.frontend_app }}
+          APP_PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
+          BACKEND_FQDN: ${{ steps.discover.outputs.backend_fqdn }}
         run: |
+          ENV_VARS=(
+            "APP_PUBLIC_URL=${APP_PUBLIC_URL}"
+            "API_UPSTREAM_SCHEME=https"
+            "API_UPSTREAM_HOST=${BACKEND_FQDN}"
+            "API_UPSTREAM_PORT=443"
+            "NGINX_RESOLVER=auto"
+          )
+
+          for oidc_var in OIDC_ISSUER OIDC_ENDPOINT_ORIGINS OIDC_CLIENT_ID OIDC_AUDIENCE OIDC_SCOPES; do
+            val="${!oidc_var:-}"
+            if [[ -n "$val" ]]; then
+              ENV_VARS+=("${oidc_var}=${val}")
+            elif [[ "$oidc_var" != "OIDC_ENDPOINT_ORIGINS" ]]; then
+              echo "::warning::${oidc_var} is unset in GitHub Environment '${TARGET_ENV}'; configure real OIDC values before testing browser sign-in."
+            fi
+          done
+
           az containerapp update \
             --name "$FRONTEND_APP" \
             --resource-group "$RG_NAME" \
             --image "$FRONTEND_IMAGE" \
+            --set-env-vars "${ENV_VARS[@]}" \
             -o none
 
-      - name: Smoke-check live HTTPS endpoints (/healthz and /api/health)
+      - name: Smoke-check live HTTPS endpoints (/healthz, /config.json, and /api/health)
         env:
           PUBLIC_URL: ${{ steps.discover.outputs.public_url }}
         run: |
-          echo "Verifying ${PUBLIC_URL}/healthz and ${PUBLIC_URL}/api/health ..."
+          echo "Verifying ${PUBLIC_URL}/healthz, ${PUBLIC_URL}/config.json, and ${PUBLIC_URL}/api/health ..."
           for attempt in $(seq 1 12); do
             HEALTHZ_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${PUBLIC_URL}/healthz" || echo "000")"
+            CONFIG_CODE="$(curl -sS -o /tmp/live-config.json -w '%{http_code}' --max-time 20 "${PUBLIC_URL}/config.json" || echo "000")"
             API_HEALTH_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${PUBLIC_URL}/api/health" || echo "000")"
-            echo "Attempt ${attempt}/12: /healthz=${HEALTHZ_CODE}, /api/health=${API_HEALTH_CODE}"
-            if [[ "$HEALTHZ_CODE" =~ ^2 ]] && [[ "$API_HEALTH_CODE" =~ ^2 ]]; then
+            echo "Attempt ${attempt}/12: /healthz=${HEALTHZ_CODE}, /config.json=${CONFIG_CODE}, /api/health=${API_HEALTH_CODE}"
+            if [[ "$HEALTHZ_CODE" =~ ^2 ]] && [[ "$CONFIG_CODE" == "200" ]] && \
+               jq -e --arg url "$PUBLIC_URL" '.APP_PUBLIC_URL == $url' /tmp/live-config.json >/dev/null 2>&1 && \
+               [[ "$API_HEALTH_CODE" =~ ^2 ]]; then
+              rm -f /tmp/live-config.json
               echo "Smoke check PASSED!"
               {
                 echo "## Application Deployment Summary (${TARGET_ENV})"
@@ -210,6 +213,7 @@ jobs:
             fi
             sleep 10
           done
+          rm -f /tmp/live-config.json
           echo "::error::Live smoke check failed for ${PUBLIC_URL}"
           curl -sS -i --max-time 10 "${PUBLIC_URL}/api/health" | head -n 25 || true
           exit 1

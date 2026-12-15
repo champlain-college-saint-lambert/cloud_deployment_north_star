@@ -90,7 +90,22 @@ async function smoke(browser) {
     await run(card("Customer"), customerStatus);
     await run(card("Administration"), adminStatus);
   };
-  assert.equal((await page.request.get(origin + "/config.json")).status(), 404);
+  const configResponse = await page.request.get(origin + "/config.json");
+  assert.equal(configResponse.status(), 200);
+  assert.match(configResponse.headers()["cache-control"] ?? "", /no-store/i);
+  const runtimeConfig = await configResponse.json();
+  assert.deepEqual(Object.keys(runtimeConfig).sort(), [
+    "APP_PUBLIC_URL",
+    "OIDC_AUDIENCE",
+    "OIDC_CLIENT_ID",
+    "OIDC_ISSUER",
+    "OIDC_SCOPES",
+  ]);
+  assert.equal(runtimeConfig.APP_PUBLIC_URL, origin);
+  assert.equal(
+    (await page.request.get(origin + "/missing.json")).status(),
+    404,
+  );
   await page.goto(origin + "/playground");
   await main.getByRole("heading", { name: "API Playground" }).waitFor();
   assert.equal(await main.locator("article").count(), 4);

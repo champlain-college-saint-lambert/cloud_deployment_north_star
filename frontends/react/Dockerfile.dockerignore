@@ -8,5 +8,5 @@
 !frontends/react/vite.config.ts
 !frontends/react/src/
 !frontends/react/src/**
-!frontends/build-config.mjs
+!frontends/docker-entrypoint.sh
 !frontends/react/nginx.conf

@@ -12,7 +12,6 @@ TestResults/
 .idea/
 __pycache__/
 frontends/*/.build/
-frontends/angular/src/environments/environment.ts
 
 .gradle/
 build/

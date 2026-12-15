@@ -37,7 +37,14 @@
           "configurations": {
             "development": {
               "optimization": false,
-              "sourceMap": true
+              "sourceMap": true,
+              "assets": [
+                {
+                  "glob": "config.json",
+                  "input": ".build",
+                  "output": "/"
+                }
+              ]
             }
           }
         },

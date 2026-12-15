@@ -143,13 +143,8 @@ def chromium_pin(certificate):
     return base64.b64encode(hashlib.sha256(der).digest()).decode()
 
 
-def build_frontend(app, fixture):
-    provider = fixture.provider
-    issuer = fixture.issuer_origin + provider.issuer_path
-    env = dict(os.environ, APP_PUBLIC_URL=fixture.spa_origin, OIDC_ISSUER=issuer,
-               OIDC_CLIENT_ID=SPA, OIDC_AUDIENCE=provider.audience,
-               OIDC_ENDPOINT_ORIGINS=fixture.endpoint_origin)
-    subprocess.run(["npm", "run", "build"], cwd=ROOT / f"frontends/{app}", env=env, check=True,
+def build_frontend(app):
+    subprocess.run(["npm", "run", "build"], cwd=ROOT / f"frontends/{app}", check=True,
                    stdout=subprocess.DEVNULL)
 
 
@@ -164,8 +159,23 @@ def nginx(app, backend_port, fixture):
             dist /= "demo/browser"
         assert (dist / "index.html").is_file(), f"Build {app} first."
 
+        provider = fixture.provider
+        render_env = dict(
+            os.environ,
+            RENDER_ONLY="1",
+            NGINX_TEMPLATE=str(ROOT / f"frontends/{app}/nginx.conf"),
+            RUNTIME_CONFIG_DIR=str(work),
+            NGINX_RESOLVER="127.0.0.11",
+            APP_PUBLIC_URL=origin,
+            OIDC_ISSUER=fixture.issuer_origin + provider.issuer_path,
+            OIDC_CLIENT_ID=SPA,
+            OIDC_AUDIENCE=provider.audience,
+            OIDC_ENDPOINT_ORIGINS=fixture.endpoint_origin,
+        )
+        subprocess.run(["sh", str(ROOT / "frontends/docker-entrypoint.sh")], env=render_env, check=True)
+
         # Substitute native process paths and the loopback address for Docker DNS and mounts.
-        configuration = (ROOT / f"frontends/{app}/.build/nginx.conf").read_text()
+        configuration = (work / "nginx.conf").read_text()
         replacements = {
             "/tmp/": str(work) + "/",
             "/etc/nginx/mime.types": os.getenv("NGINX_MIME_TYPES", "/etc/nginx/mime.types"),
@@ -224,8 +234,6 @@ def run(provider):
             server.mismatched_issuer = False
             server.codes = codes
             server.unapproved_origin = f"https://localhost:{unapproved.server_port}"
-        for app in apps:
-            build_frontend(app, fixture)
         for framework in ("Spring Boot", "ASP.NET Core"):
             with backend(framework, provider, fixture, certificate, trust) as (backend_port, _):
                 for app in apps:
@@ -244,5 +252,7 @@ def run(provider):
 
 
 if __name__ == "__main__":
+    for app in ("angular", "vue", "react"):
+        build_frontend(app)
     for provider in PROVIDERS:
         run(provider)

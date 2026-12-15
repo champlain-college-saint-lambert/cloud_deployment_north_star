@@ -225,13 +225,13 @@ Now you will let OpenTofu create your `development` cloud stack in `canadacentra
 - **Frontend URL** (`https://ca-oidcdemo-dev-...azurecontainerapps.io`)
 - **Backend Internal FQDN** (`ca-oidcdemo-dev-...internal...azurecontainerapps.io`)
 
-*(Note: If you visit the Frontend URL right now, you will temporarily see a Microsoft ASP.NET sample page. OpenTofu boots Container Apps with that lightweight placeholder image on first creation so Step 5 can build your real SPA with the live HTTPS URL.)*
+*(Note: If you visit the Frontend URL right now, you will temporarily see a Microsoft ASP.NET sample page. OpenTofu already configures the frontend Container App's 12-Factor runtime environment variables (`APP_PUBLIC_URL`, `API_UPSTREAM_HOST`, and `OIDC_*`) and boots with that lightweight placeholder image until Step 5 pushes your real SPA image to ACR.)*
 
 ---
 
 ### Step 5: Register Callback URLs and Deploy the Application
 
-Because the frontend SPA bakes its public HTTPS URL into its bundle at build time, your OIDC provider needs to trust the live **Frontend URL** produced in Step 4 before users can sign in.
+Your OIDC provider needs to trust the live **Frontend URL** produced in Step 4 before users can sign in.
 
 1. In your OIDC provider (Auth0 / Authentik), add these two exact URLs using the **Frontend URL** from Step 4's Job Summary (replace `YOUR_FRONTEND_URL` with your actual `https://...azurecontainerapps.io` URL):
    - **Allowed Callback URL:** `YOUR_FRONTEND_URL/callback`
@@ -244,7 +244,7 @@ Because the frontend SPA bakes its public HTTPS URL into its bundle at build tim
    - **Backend API implementation:** `spring-boot` (or `aspnet-core`)
 4. Click **Run workflow**.
 
-This workflow automatically queries Azure for your live ACR, Frontend URL, and internal Backend FQDN, builds both Docker images tagged with the Git commit SHA, pushes them to ACR using passwordless OIDC (`az acr login`), updates the backend and frontend Container Apps, and runs an automated smoke check.
+This workflow builds immutable, environment-agnostic Docker images tagged with the Git commit SHA (zero build-time config args), pushes them to ACR using passwordless OIDC (`az acr login`), updates the backend and frontend Container Apps with their runtime environment variables (`APP_PUBLIC_URL`, `API_UPSTREAM_*`, `NGINX_RESOLVER=auto`, and `OIDC_*`), and runs an automated smoke check across `/healthz`, `/config.json`, and `/api/health`.
 
 **Checkpoint (App Deploy):** In the final workflow step (**Smoke-check live HTTPS endpoints**), you should see `Smoke check PASSED!`. Open your **Frontend URL** in a browser and confirm you can load the SPA, click **Sign in**, complete OIDC login, and see `/api/info` respond.
 

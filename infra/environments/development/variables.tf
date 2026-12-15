@@ -75,6 +75,12 @@ variable "sql_use_free_offer" {
   default     = true
 }
 
+variable "app_public_url" {
+  type        = string
+  description = "Optional custom HTTPS public origin for the frontend Container App (defaults to the managed azurecontainerapps.io origin)."
+  default     = null
+}
+
 variable "oidc_issuer" {
   type        = string
   description = "Exact trusted HTTPS OIDC discovery issuer."
@@ -91,6 +97,18 @@ variable "oidc_audience" {
   type        = string
   description = "Expected API OIDC audience."
   default     = "https://api.example.invalid"
+}
+
+variable "oidc_scopes" {
+  type        = string
+  description = "Space-separated OIDC scopes requested by the SPA (must include openid)."
+  default     = "openid profile email"
+}
+
+variable "oidc_endpoint_origins" {
+  type        = string
+  description = "Optional space-separated additional HTTPS origins allowed in the frontend Content-Security-Policy."
+  default     = ""
 }
 
 variable "oidc_access_token_check" {

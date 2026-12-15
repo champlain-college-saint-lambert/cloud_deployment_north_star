@@ -1,5 +1,10 @@
 locals {
   use_kv_oidc_secret = var.oidc_access_token_check_secret_id != null
+  frontend_app_name  = "ca-${var.name_prefix}-frontend"
+  frontend_public_url = coalesce(
+    var.app_public_url,
+    "https://${local.frontend_app_name}.${azurerm_container_app_environment.this.default_domain}",
+  )
 }
 
 # Dedicated least-privilege User-Assigned Managed Identities.
@@ -128,6 +133,59 @@ resource "azurerm_container_app" "backend" {
       }
 
       env {
+        name  = "APP_PUBLIC_URL"
+        value = local.frontend_public_url
+      }
+
+      env {
+        name  = "API_UPSTREAM_SCHEME"
+        value = "https"
+      }
+
+      env {
+        name  = "API_UPSTREAM_HOST"
+        value = azurerm_container_app.backend.ingress[0].fqdn
+      }
+
+      env {
+        name  = "API_UPSTREAM_PORT"
+        value = "443"
+      }
+
+      env {
+        name  = "NGINX_RESOLVER"
+        value = "auto"
+      }
+
+      env {
+        name  = "OIDC_ISSUER"
+        value = var.oidc_issuer
+      }
+
+      env {
+        name  = "OIDC_CLIENT_ID"
+        value = var.oidc_client_id
+      }
+
+      env {
+        name  = "OIDC_AUDIENCE"
+        value = var.oidc_audience
+      }
+
+      env {
+        name  = "OIDC_SCOPES"
+        value = var.oidc_scopes
+      }
+
+      dynamic "env" {
+        for_each = trimspace(var.oidc_endpoint_origins) != "" ? [trimspace(var.oidc_endpoint_origins)] : []
+        content {
+          name  = "OIDC_ENDPOINT_ORIGINS"
+          value = env.value
+        }
+      }
+
+      env {
         name  = "OIDC_ISSUER"
         value = var.oidc_issuer
       }
@@ -220,7 +278,7 @@ resource "azurerm_container_app" "backend" {
 
 # Frontend Nginx SPA Container App (proxies /api/ to the internal-only backend over HTTPS).
 resource "azurerm_container_app" "frontend" {
-  name                         = "ca-${var.name_prefix}-frontend"
+  name                         = local.frontend_app_name
   container_app_environment_id = azurerm_container_app_environment.this.id
   resource_group_name          = var.resource_group_name
   revision_mode                = "Single"
@@ -263,6 +321,59 @@ resource "azurerm_container_app" "frontend" {
       env {
         name  = "ASPNETCORE_HTTP_PORTS"
         value = "8080"
+      }
+
+      env {
+        name  = "APP_PUBLIC_URL"
+        value = local.frontend_public_url
+      }
+
+      env {
+        name  = "API_UPSTREAM_SCHEME"
+        value = "https"
+      }
+
+      env {
+        name  = "API_UPSTREAM_HOST"
+        value = azurerm_container_app.backend.ingress[0].fqdn
+      }
+
+      env {
+        name  = "API_UPSTREAM_PORT"
+        value = "443"
+      }
+
+      env {
+        name  = "NGINX_RESOLVER"
+        value = "auto"
+      }
+
+      env {
+        name  = "OIDC_ISSUER"
+        value = var.oidc_issuer
+      }
+
+      env {
+        name  = "OIDC_CLIENT_ID"
+        value = var.oidc_client_id
+      }
+
+      env {
+        name  = "OIDC_AUDIENCE"
+        value = var.oidc_audience
+      }
+
+      env {
+        name  = "OIDC_SCOPES"
+        value = var.oidc_scopes
+      }
+
+      dynamic "env" {
+        for_each = trimspace(var.oidc_endpoint_origins) != "" ? [trimspace(var.oidc_endpoint_origins)] : []
+        content {
+          name  = "OIDC_ENDPOINT_ORIGINS"
+          value = env.value
+        }
       }
 
       dynamic "readiness_probe" {

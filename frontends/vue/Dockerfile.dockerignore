@@ -8,5 +8,5 @@
 !frontends/vue/vite.config.ts
 !frontends/vue/src/
 !frontends/vue/src/**
-!frontends/build-config.mjs
+!frontends/docker-entrypoint.sh
 !frontends/vue/nginx.conf

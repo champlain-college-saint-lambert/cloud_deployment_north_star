@@ -167,9 +167,12 @@ module "container_apps" {
   backend_max_replicas           = 1
   backend_cpu                    = 0.5
   backend_memory                 = "1Gi"
+  app_public_url                 = var.app_public_url
   oidc_issuer                    = var.oidc_issuer
   oidc_client_id                 = var.oidc_client_id
   oidc_audience                  = var.oidc_audience
+  oidc_scopes                    = var.oidc_scopes
+  oidc_endpoint_origins          = var.oidc_endpoint_origins
   oidc_access_token_check_secret_id = (
     try(module.key_vault.secret_versionless_ids["oidc-access-token-check"], null) != null
     ? module.key_vault.secret_versionless_ids["oidc-access-token-check"]

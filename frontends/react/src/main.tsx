@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
-import { buildConfig } from "./config";
+import { loadConfig } from "./config";
 import { AuthProvider } from "react-oidc-context";
 import { initializeSession } from "./auth/session";
 import { App } from "./App";
@@ -12,8 +12,7 @@ root.render(
     <p role="status">Loading application configuration…</p>
   </main>,
 );
-void Promise.resolve()
-  .then(buildConfig)
+void loadConfig()
   .then((config) =>
     root.render(
       <BrowserRouter>
@@ -31,7 +30,7 @@ void Promise.resolve()
       <main>
         <h1>Configuration unavailable</h1>
         <p role="alert">
-          Check the frontend build configuration and public URL.
+          Check the frontend runtime configuration and public URL.
         </p>
       </main>,
     ),
