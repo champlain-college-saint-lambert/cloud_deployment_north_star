@@ -130,6 +130,14 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
+          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+            TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
+            TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
+            if [[ -z "${!optional_var:-}" ]]; then
+              unset "$optional_var"
+            fi
+          done
           SEP='?'; [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *"?"* ]] && SEP='&'
           curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=api%3A%2F%2FAzureADTokenExchange" \
@@ -185,6 +193,14 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
+          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+            TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
+            TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
+            if [[ -z "${!optional_var:-}" ]]; then
+              unset "$optional_var"
+            fi
+          done
           SEP='?'; [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *"?"* ]] && SEP='&'
           curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=api%3A%2F%2FAzureADTokenExchange" \
@@ -202,6 +218,14 @@ jobs:
           AZURE_FEDERATED_TOKEN_FILE: ${{ runner.temp }}/azure-oidc.token
         run: |
           unset ARM_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID
+          for optional_var in TF_VAR_entra_sql_admin_object_id TF_VAR_oidc_issuer \
+            TF_VAR_oidc_client_id TF_VAR_oidc_audience TF_VAR_oidc_access_token_check \
+            TF_VAR_oidc_access_token_check_secret_uri TF_VAR_budget_contact_emails \
+            TF_VAR_vnet_runner_image TF_VAR_github_pat_key_vault_secret_id; do
+            if [[ -z "${!optional_var:-}" ]]; then
+              unset "$optional_var"
+            fi
+          done
           SEP='?'; [[ "${ACTIONS_ID_TOKEN_REQUEST_URL}" == *"?"* ]] && SEP='&'
           curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}${SEP}audience=api%3A%2F%2FAzureADTokenExchange" \

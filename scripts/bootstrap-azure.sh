@@ -7,11 +7,16 @@
 # Students): uses a User-Assigned Managed Identity + Federated Identity
 # Credential instead of an Entra ID App Registration (zero tenant admin needed).
 #
+# Prerequisites: Azure CLI (`az login`) and GitHub CLI (`gh auth login`, recommended
+# so immutable GitHub org/repo IDs auto-resolve even on private forks).
+#
 # Usage:
 #   ./scripts/bootstrap-azure.sh \
 #     --env development \
 #     --repo owner/cloud_deployment_north_star \
-#     [--location francecentral] \
+#     [--org-id <github-org-or-user-id>] \
+#     [--repo-id <github-repo-id>] \
+#     [--location canadacentral] \
 #     [--rg-location canadacentral] \
 #     [--project oidcdemo]
 #
@@ -25,15 +30,19 @@ ENVIRONMENT=""
 LOCATION="canadacentral"
 RG_LOCATION="canadacentral"
 GITHUB_REPO=""
+GITHUB_ORG_ID=""
+GITHUB_REPO_ID=""
 PROJECT="oidcdemo"
 
 usage() {
   cat <<'EOF'
-Usage: bootstrap-azure.sh --env <development|production> --repo <owner/repo> [--location <region>] [--rg-location <region>] [--project <short-name>]
+Usage: bootstrap-azure.sh --env <development|production> --repo <owner/repo> [--org-id <id>] [--repo-id <id>] [--location <region>] [--rg-location <region>] [--project <short-name>]
 
 Options:
   --env          Target environment: development or production
   --repo         GitHub repository in owner/repo format (used to bind OIDC federated credential)
+  --org-id       Optional GitHub organization/user numeric ID for immutable OIDC subject claims (auto-detected if omitted)
+  --repo-id      Optional GitHub repository numeric ID for immutable OIDC subject claims (auto-detected if omitted)
   --location     Azure region for resources (default: canadacentral; locked to canadacentral in production)
   --rg-location  Azure region for the Resource Group metadata (default: canadacentral; useful when a college
                  management group restricts Resource Groups to Canada while Azure for Students restricts resources elsewhere)
@@ -48,6 +57,8 @@ while [[ $# -gt 0 ]]; do
     --location) LOCATION="${2:-}"; shift 2 ;;
     --rg-location) RG_LOCATION="${2:-}"; shift 2 ;;
     --repo) GITHUB_REPO="${2:-}"; shift 2 ;;
+    --org-id) GITHUB_ORG_ID="${2:-}"; shift 2 ;;
+    --repo-id) GITHUB_REPO_ID="${2:-}"; shift 2 ;;
     --project) PROJECT="${2:-}"; shift 2 ;;
     -h|--help) usage ;;
     *) echo "Unknown option: $1" >&2; usage ;;
@@ -76,6 +87,16 @@ fi
 
 if [[ ! "$GITHUB_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
   echo "Error: --repo must be in owner/repo format." >&2
+  exit 1
+fi
+
+if [[ -n "$GITHUB_ORG_ID" && ! "$GITHUB_ORG_ID" =~ ^[0-9]+$ ]]; then
+  echo "Error: --org-id must be a numeric GitHub organization/user ID." >&2
+  exit 1
+fi
+
+if [[ -n "$GITHUB_REPO_ID" && ! "$GITHUB_REPO_ID" =~ ^[0-9]+$ ]]; then
+  echo "Error: --repo-id must be a numeric GitHub repository ID." >&2
   exit 1
 fi
 
@@ -238,17 +259,24 @@ az role assignment create \
   -o none 2>/dev/null || true
 
 echo "==> Ensuring blob container '${STATE_CONTAINER}' exists (waiting for RBAC propagation if needed)..."
+CONTAINER_READY=false
 for attempt in 1 2 3 4 5 6; do
   if az storage container create \
     --name "$STATE_CONTAINER" \
     --account-name "$STATE_SA" \
     --auth-mode login \
     -o none 2>/dev/null; then
+    CONTAINER_READY=true
     break
   fi
   echo "    Waiting for Storage RBAC propagation (attempt ${attempt}/6)..."
   sleep 10
 done
+if [[ "$CONTAINER_READY" != "true" ]]; then
+  echo "Error: Could not create or verify blob container '${STATE_CONTAINER}' in '${STATE_SA}'." >&2
+  echo "Grant your user 'Storage Blob Data Contributor' on '${STATE_SA}' and re-run this script." >&2
+  exit 1
+fi
 
 echo "==> Creating State-Encryption Key Vault: ${STATE_KV}"
 if ! az keyvault show --name "$STATE_KV" --resource-group "$STATE_RG" >/dev/null 2>&1; then
@@ -275,8 +303,10 @@ az role assignment create \
   -o none 2>/dev/null || true
 
 echo "==> Ensuring RSA-3072 state encryption key '${STATE_KEY_NAME}' exists..."
+KEY_READY=false
 for attempt in 1 2 3 4 5 6; do
   if az keyvault key show --vault-name "$STATE_KV" --name "$STATE_KEY_NAME" >/dev/null 2>&1; then
+    KEY_READY=true
     break
   fi
   if az keyvault key create \
@@ -286,11 +316,17 @@ for attempt in 1 2 3 4 5 6; do
     --size 3072 \
     --ops wrapKey unwrapKey encrypt decrypt \
     -o none 2>/dev/null; then
+    KEY_READY=true
     break
   fi
   echo "    Waiting for Key Vault RBAC propagation (attempt ${attempt}/6)..."
   sleep 10
 done
+if [[ "$KEY_READY" != "true" ]]; then
+  echo "Error: Could not create or verify Key Vault encryption key '${STATE_KEY_NAME}' in '${STATE_KV}'." >&2
+  echo "Grant your user 'Key Vault Crypto Officer' on '${STATE_KV}' and re-run this script." >&2
+  exit 1
+fi
 
 echo "==> Creating GitHub Actions OIDC User-Assigned Managed Identity: ${GH_IDENTITY}"
 az identity create \
@@ -302,7 +338,50 @@ az identity create \
 GH_CLIENT_ID="$(az identity show --name "$GH_IDENTITY" --resource-group "$STATE_RG" --query clientId -o tsv)"
 GH_PRINCIPAL_ID="$(az identity show --name "$GH_IDENTITY" --resource-group "$STATE_RG" --query principalId -o tsv)"
 
+echo "==> Resolving GitHub immutable OIDC IDs for '${GITHUB_REPO}'..."
+GITHUB_OWNER="${GITHUB_REPO%%/*}"
+GITHUB_REPO_NAME="${GITHUB_REPO#*/}"
+if [[ -z "$GITHUB_ORG_ID" || -z "$GITHUB_REPO_ID" ]]; then
+  GH_REPO_JSON=""
+  if command -v gh >/dev/null 2>&1; then
+    GH_REPO_JSON="$(gh api "repos/${GITHUB_REPO}" 2>/dev/null || true)"
+  fi
+  if [[ -z "$GH_REPO_JSON" ]] && command -v curl >/dev/null 2>&1; then
+    GH_REPO_JSON="$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}" 2>/dev/null || true)"
+  fi
+  if [[ -n "$GH_REPO_JSON" ]]; then
+    RESOLVED_IDS="$(python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    owner_id = data.get("owner", {}).get("id", "")
+    repo_id = data.get("id", "")
+    if owner_id and repo_id:
+        print(f"{owner_id} {repo_id}")
+except Exception:
+    pass
+' <<< "$GH_REPO_JSON")"
+    if [[ -n "$RESOLVED_IDS" ]]; then
+      if [[ -z "$GITHUB_ORG_ID" ]]; then
+        GITHUB_ORG_ID="${RESOLVED_IDS%% *}"
+      fi
+      if [[ -z "$GITHUB_REPO_ID" ]]; then
+        GITHUB_REPO_ID="${RESOLVED_IDS#* }"
+      fi
+    fi
+  fi
+fi
+
+if [[ -n "$GITHUB_ORG_ID" && -n "$GITHUB_REPO_ID" ]]; then
+  OIDC_SUBJECT="repo:${GITHUB_OWNER}@${GITHUB_ORG_ID}/${GITHUB_REPO_NAME}@${GITHUB_REPO_ID}:environment:${ENVIRONMENT}"
+else
+  echo "Warning: Could not auto-resolve GitHub numeric org/repo IDs (common for private forks without GitHub CLI 'gh auth login')." >&2
+  echo "Install GitHub CLI (https://cli.github.com/) and run 'gh auth login', or re-run with --org-id and --repo-id if Azure login fails with AADSTS700213." >&2
+  OIDC_SUBJECT="repo:${GITHUB_REPO}:environment:${ENVIRONMENT}"
+fi
+
 echo "==> Binding GitHub Actions OIDC Federated Credential to GitHub Environment '${ENVIRONMENT}'..."
+echo "    Subject : ${OIDC_SUBJECT}"
 # Binding specifically to the GitHub Environment ensures GitHub's Environment Protection Rules
 # (Required Reviewers + Deployment Branch Policies) guard every Azure OIDC token exchange.
 az identity federated-credential create \
@@ -310,7 +389,7 @@ az identity federated-credential create \
   --identity-name "$GH_IDENTITY" \
   --resource-group "$STATE_RG" \
   --issuer "https://token.actions.githubusercontent.com" \
-  --subject "repo:${GITHUB_REPO}:environment:${ENVIRONMENT}" \
+  --subject "$OIDC_SUBJECT" \
   --audiences "api://AzureADTokenExchange" \
   -o none
 
@@ -350,6 +429,7 @@ cat <<EOF
 ================================================================================
 Bootstrap complete for environment: ${ENVIRONMENT}
 ================================================================================
+OIDC Federated Subject : ${OIDC_SUBJECT}
 
 1) Configure GitHub Environment '${ENVIRONMENT}' (Settings -> Environments -> ${ENVIRONMENT})
    Recommended protection: add Required Reviewers + restrict deployment branches to 'main'.
@@ -358,8 +438,6 @@ Bootstrap complete for environment: ${ENVIRONMENT}
      AZURE_CLIENT_ID                = ${GH_CLIENT_ID}
      AZURE_TENANT_ID                = ${TENANT_ID}
      AZURE_SUBSCRIPTION_ID          = ${SUBSCRIPTION_ID}
-     AZURE_LOCATION                 = ${LOCATION}
-     AZURE_RG_LOCATION              = ${RG_LOCATION}
      PROJECT_NAME                   = ${PROJECT}
      TFSTATE_RESOURCE_GROUP         = ${STATE_RG}
      TFSTATE_STORAGE_ACCOUNT        = ${STATE_SA}
@@ -370,14 +448,28 @@ Bootstrap complete for environment: ${ENVIRONMENT}
      ENTRA_SQL_ADMIN_OBJECT_ID      = ${GH_PRINCIPAL_ID}
      RUNNER_LABEL                   = ubuntu-latest
 
-   (Production always enforces 'canadacentral'; Development uses AZURE_LOCATION + AZURE_RG_LOCATION.)
+   Fast path with GitHub CLI (requires 'gh auth login' on your fork):
+     gh api -X PUT "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}" >/dev/null
+     gh variable set AZURE_CLIENT_ID --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${GH_CLIENT_ID}"
+     gh variable set AZURE_TENANT_ID --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${TENANT_ID}"
+     gh variable set AZURE_SUBSCRIPTION_ID --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${SUBSCRIPTION_ID}"
+     gh variable set PROJECT_NAME --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${PROJECT}"
+     gh variable set TFSTATE_RESOURCE_GROUP --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${STATE_RG}"
+     gh variable set TFSTATE_STORAGE_ACCOUNT --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${STATE_SA}"
+     gh variable set TFSTATE_CONTAINER --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${STATE_CONTAINER}"
+     gh variable set STATE_ENCRYPTION_KV_URI --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${STATE_KV_URI}"
+     gh variable set STATE_ENCRYPTION_KEY_NAME --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${STATE_KEY_NAME}"
+     gh variable set ENTRA_SQL_ADMIN_LOGIN --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${GH_IDENTITY}"
+     gh variable set ENTRA_SQL_ADMIN_OBJECT_ID --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "${GH_PRINCIPAL_ID}"
+     gh variable set RUNNER_LABEL --repo "${GITHUB_REPO}" --env "${ENVIRONMENT}" --body "ubuntu-latest"
 
    Also configure OIDC application values in the GitHub Environment:
-     Variables: OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_SCOPES, OIDC_ENDPOINT_ORIGINS
+     Variables: OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_AUDIENCE, OIDC_SCOPES
      Secret   : OIDC_ACCESS_TOKEN_CHECK
      (Production also requires Variable: BUDGET_CONTACT_EMAILS as JSON array, e.g. ["ops@example.com"])
 
 2) Local backend config snippet (save as gitignored 'infra/environments/${ENVIRONMENT}/backend.hcl'):
+     subscription_id      = "${SUBSCRIPTION_ID}"
      resource_group_name  = "${STATE_RG}"
      storage_account_name = "${STATE_SA}"
      container_name       = "${STATE_CONTAINER}"

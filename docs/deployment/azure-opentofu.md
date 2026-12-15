@@ -13,53 +13,97 @@ In this guide, you will deploy this repository's default **`development`** envir
 Before starting, make sure you have:
 
 - **An Azure for Students subscription** (or Pay-As-You-Go Azure subscription) with `canadacentral` allowed.
-- **A fork or copy of this repository on GitHub** where you can open **Settings → Environments** and run **Actions**.
+- **A GitHub account** so you can fork this repository, enable **Actions**, and configure **Settings → Environments**.
 - **An OIDC identity provider** configured for the demo app (such as a free Auth0 or Authentik tenant—see [testing-auth0-and-authentik.md](../testing-auth0-and-authentik.md)).
-- **Local CLI tools:** `git`, `python3`, and the [Azure CLI (`az`)](https://learn.microsoft.com/cli/azure/install-azure-cli). *(You do not need to install OpenTofu locally—GitHub Actions runs it for you.)*
+- **Local CLI tools:** `git`, `python3`, the [Azure CLI (`az`)](https://learn.microsoft.com/cli/azure/install-azure-cli), and the [GitHub CLI (`gh`)](https://cli.github.com/). *(You do not need to install OpenTofu locally—GitHub Actions runs it for you. Installing `gh` lets the bootstrap script automatically look up your fork's immutable GitHub IDs—even on private forks—and lets you configure your GitHub Environment from the terminal.)*
 
-Run these commands from the root of the repository to confirm your tools are installed and your Azure CLI is signed into the right subscription:
+Run these commands to confirm your local tools are installed and sign into both GitHub and Azure:
 
 ```bash
 git --version
 python3 --version
 az --version | head -n 1
+gh --version | head -n 1
+
+gh auth login
+gh auth status
+
 az login
 az account show --query "{name:name, id:id, tenantId:tenantId}" -o table
 ```
 
-The first three lines confirm your local tools exist. `az login` opens a browser window to sign into Azure, and `az account show` prints the exact subscription name and ID you are about to modify—double-check that it says **Azure for Students** (not a different work or school subscription).
+The first four lines verify that your local CLI tools are installed. `gh auth login` signs the GitHub CLI into your personal GitHub account (choose **GitHub.com → HTTPS → Login with a web browser**), and `gh auth status` confirms the active account. `az login` opens a browser window to sign into Azure, and `az account show` prints the exact subscription you are about to modify—double-check that it says **Azure for Students** (not another work or school subscription).
 
 ---
 
 ## Deployment Steps
 
-### Step 1: Run the One-Time Azure Bootstrap
+### Step 1: Fork the Repository and Enable GitHub Actions
+
+Do **not** deploy directly from a clone of the upstream class repository. Because GitHub Actions deploys using **Environment** settings and passwordless **OIDC Federation**, you must work from your own fork:
+
+- **Why a fork is required for Azure OIDC:** GitHub assigns every account/organization and every forked repository its own unique numeric IDs (`owner.id` and `repo.id`). When GitHub Actions requests an Azure login token, it sends an immutable subject claim in the form `repo:<OWNER>@<ORG_ID>/<REPO>@<REPO_ID>:environment:development`. Azure will only accept tokens matching **your fork's** exact IDs—never the upstream repository's IDs.
+- **Why `gh repo set-default` matters:** `gh repo fork --clone` creates your fork as `origin` and sets the class repo as `upstream`, making `upstream` the default target for `gh` commands. Pointing `gh` back to your fork ensures later `gh` commands modify *your* repository.
+
+Fork and clone the repository with the GitHub CLI, replacing `YOUR_GITHUB_USERNAME` with your GitHub username:
+
+```bash
+# Fork the repository into your account and clone it locally:
+gh repo fork champlain-college-saint-lambert/cloud_deployment_north_star --clone
+cd cloud_deployment_north_star
+
+# Edit the placeholder so gh commands target your fork instead of upstream:
+gh repo set-default YOUR_GITHUB_USERNAME/cloud_deployment_north_star
+```
+
+Next, confirm your fork's immutable GitHub owner ID and repository ID using `gh api` (replacing `YOUR_GITHUB_USERNAME/YOUR_REPO_NAME`):
+
+```bash
+gh api repos/YOUR_GITHUB_USERNAME/YOUR_REPO_NAME \
+  --jq '{full_name: .full_name, org_id: .owner.id, repo_id: .id}'
+```
+
+Concrete filled-in example for a student whose GitHub username is `alice-dev`:
+
+```bash
+gh repo fork champlain-college-saint-lambert/cloud_deployment_north_star --clone
+cd cloud_deployment_north_star
+gh repo set-default alice-dev/cloud_deployment_north_star
+
+gh api repos/alice-dev/cloud_deployment_north_star \
+  --jq '{full_name: .full_name, org_id: .owner.id, repo_id: .id}'
+```
+
+This prints a small JSON object containing your fork's `full_name`, numeric `org_id`, and numeric `repo_id`—the same values `bootstrap-azure.sh` will automatically read in Step 2.
+
+Finally, open your fork in a browser (`gh repo view --web`), click the **Actions** tab, and click **I understand my workflows, go ahead and enable them**. *(GitHub disables Actions workflows on new forks by default until you opt in.)*
+
+---
+
+### Step 2: Run the One-Time Azure Bootstrap
 
 Before GitHub Actions can deploy anything, Azure needs three small setup items inside a **Resource Group** (a folder in Azure that groups related cloud resources): a Storage Account to hold OpenTofu's tracking file, a **Key Vault** (Azure's encrypted secret and key store) to encrypt that tracking file, and a **Managed Identity** (a passwordless Azure identity that lets GitHub Actions log into Azure via short-lived OIDC tokens instead of stored passwords).
 
-Run the bootstrap script from the repository root, replacing `YOUR_GITHUB_USERNAME/YOUR_REPO_NAME` with your GitHub repository path and optionally choosing a short lowercase `YOUR_PROJECT_NAME` (3–10 letters/digits):
+Run the bootstrap script from the root of **your cloned fork**, replacing `YOUR_GITHUB_USERNAME/YOUR_REPO_NAME` with **your fork's** path (not the upstream class repo) and choosing a short lowercase `YOUR_PROJECT_NAME` (3–10 letters/digits):
 
 ```bash
 # Edit the placeholders before running:
-# (If Azure for Students assigns non-Canadian resource regions such as francecentral,
-# add --location francecentral while keeping Resource Groups in canadacentral.)
 ./scripts/bootstrap-azure.sh \
   --env development \
   --repo YOUR_GITHUB_USERNAME/YOUR_REPO_NAME \
   --project YOUR_PROJECT_NAME
 ```
 
-Here is a concrete filled-in example (including `--location francecentral` for a student subscription whose Microsoft-assigned resource pool is in Europe while the college keeps Resource Groups in `canadacentral`):
+Here is a concrete filled-in example for `alice-dev/cloud_deployment_north_star`:
 
 ```bash
 ./scripts/bootstrap-azure.sh \
   --env development \
-  --location francecentral \
   --repo alice-dev/cloud_deployment_north_star \
   --project oidcdemo
 ```
 
-This script checks both your **Resource Group** and **Resource** region policies (`--rg-location` defaults to `canadacentral`), creates the state storage account, encryption key, and GitHub Actions Managed Identity, and prints a block of values you will copy into GitHub in Step 2. It is safe to re-run if it is interrupted partway through.
+Because you signed into `gh` in Prerequisites, this script automatically calls `gh api repos/<owner>/<repo>` to resolve your fork's numeric `org_id` and `repo_id` and binds Azure's Federated Identity Credential to the exact immutable subject `repo:<owner>@<org_id>/<repo>@<repo_id>:environment:development`. *(If you are on a private fork without `gh auth login`, pass `--org-id YOUR_ORG_ID --repo-id YOUR_REPO_ID` from Step 1.)* It also checks your Azure region policies, creates the state storage account, encryption key, and Managed Identity, and prints both a variable table and copy-paste `gh` commands for Step 3. It is safe to re-run if interrupted partway through.
 
 > **How OpenTofu tracks cloud resources (State)**
 >
@@ -67,15 +111,50 @@ This script checks both your **Resource Group** and **Resource** region policies
 >
 > In this repository, [scripts/bootstrap-azure.sh](../../scripts/bootstrap-azure.sh) provisions a dedicated Azure Storage Account (`st<project>dev<hash>`) for `development.terraform.tfstate`, and [infra/environments/development/encryption.tf](../../infra/environments/development/encryption.tf) wraps both state files and saved plans with client-side AES-256-GCM encryption via Azure Key Vault (`key_provider "azure_vault"`). Storing encrypted state remotely keeps ephemeral GitHub Actions runners synchronized on existing infrastructure without exposing sensitive metadata in plain text.
 
-**Checkpoint (Bootstrap):** Wait until you see `Bootstrap complete for environment: development` followed by a numbered list of `Environment Variables` (`AZURE_CLIENT_ID`, `TFSTATE_STORAGE_ACCOUNT`, `STATE_ENCRYPTION_KV_URI`, etc.). Keep this terminal output open for Step 2.
+**Checkpoint (Bootstrap):** Wait until you see `Bootstrap complete for environment: development` followed by `OIDC Federated Subject : repo:<your-user>@<org-id>/<your-repo>@<repo-id>:environment:development` and the `Environment Variables` / `gh` commands block. Confirm the subject includes `@<org-id>` and `@<repo-id>` for **your fork**, and keep this terminal output open for Step 3.
 
 ---
 
-### Step 2: Configure the `development` GitHub Environment
+### Step 3: Configure the `development` GitHub Environment
 
-Next, give GitHub Actions the values printed in Step 1 plus your OIDC identity provider settings.
+Next, give GitHub Actions the values printed in Step 2 plus your OIDC identity provider settings. You can configure them either with the **GitHub CLI (`gh`)** (fastest) or in the GitHub web UI.
 
-1. In your GitHub repository, go to **Settings → Environments → New environment**.
+#### Option A: Fast path with GitHub CLI (`gh`)
+
+1. Copy and run the `gh api` + `gh variable set` block printed at the end of Step 2's `bootstrap-azure.sh` output. That creates the `development` environment on your fork and uploads all 12 Azure bootstrap variables automatically.
+2. Then add your OIDC identity provider variables and secret (replacing the placeholders with values from your Auth0 / Authentik tenant):
+
+```bash
+# Edit the placeholders before running:
+FORK="YOUR_GITHUB_USERNAME/YOUR_REPO_NAME"
+
+gh variable set OIDC_ISSUER --repo "$FORK" --env development --body "YOUR_OIDC_ISSUER"
+gh variable set OIDC_CLIENT_ID --repo "$FORK" --env development --body "YOUR_PUBLIC_SPA_CLIENT_ID"
+gh variable set OIDC_AUDIENCE --repo "$FORK" --env development --body "YOUR_API_AUDIENCE"
+gh variable set OIDC_SCOPES --repo "$FORK" --env development --body "openid profile email"
+
+# Prompts securely without saving the secret to shell history:
+gh secret set OIDC_ACCESS_TOKEN_CHECK --repo "$FORK" --env development
+```
+
+Concrete filled-in example for `alice-dev/cloud_deployment_north_star`:
+
+```bash
+FORK="alice-dev/cloud_deployment_north_star"
+
+gh variable set OIDC_ISSUER --repo "$FORK" --env development --body "https://dev-alice123.us.auth0.com/"
+gh variable set OIDC_CLIENT_ID --repo "$FORK" --env development --body "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
+gh variable set OIDC_AUDIENCE --repo "$FORK" --env development --body "https://api.oidcdemo.example"
+gh variable set OIDC_SCOPES --repo "$FORK" --env development --body "openid profile email"
+gh secret set OIDC_ACCESS_TOKEN_CHECK --repo "$FORK" --env development
+# Paste e.g. aud=https://api.oidcdemo.example when prompted
+```
+
+These commands store non-sensitive settings as GitHub Environment variables and encrypt `OIDC_ACCESS_TOKEN_CHECK` locally before uploading it as a masked Environment secret. *(Recommended: open **Settings → Environments → development** in your fork afterward and check **Required reviewers** so GitHub pauses for your approval before deploying.)*
+
+#### Option B: GitHub Web UI
+
+1. In your fork on GitHub, go to **Settings → Environments → New environment**.
 2. Name the environment exactly **`development`** (lowercase—the workflows match this exact name).
 3. *(Recommended)* Check **Required reviewers** and add yourself so GitHub pauses for your approval before deploying changes.
 4. Under **Environment variables** (non-sensitive configuration), add every variable printed by `bootstrap-azure.sh`, plus your public OIDC settings:
@@ -85,8 +164,6 @@ Next, give GitHub Actions the values printed in Step 1 plus your OIDC identity p
 | `AZURE_CLIENT_ID` | Printed by `bootstrap-azure.sh` | `11111111-2222-3333-4444-555555555555` |
 | `AZURE_TENANT_ID` | Printed by `bootstrap-azure.sh` | `aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee` |
 | `AZURE_SUBSCRIPTION_ID` | Printed by `bootstrap-azure.sh` | `99999999-8888-7777-6666-555555555555` |
-| `AZURE_LOCATION` | Printed by `bootstrap-azure.sh` (resource region) | `francecentral` (or `canadacentral`) |
-| `AZURE_RG_LOCATION` | Printed by `bootstrap-azure.sh` (Resource Group region) | `canadacentral` |
 | `PROJECT_NAME` | Same value used in `--project` | `oidcdemo` |
 | `TFSTATE_RESOURCE_GROUP` | Printed by `bootstrap-azure.sh` | `rg-oidcdemo-tfstate-dev` |
 | `TFSTATE_STORAGE_ACCOUNT` | Printed by `bootstrap-azure.sh` | `stoidcdemodev4f9a1b` |
@@ -115,13 +192,13 @@ Next, give GitHub Actions the values printed in Step 1 plus your OIDC identity p
 
 ---
 
-### Step 3: Preview (`plan`) and Deploy (`apply`) Your Azure Infrastructure
+### Step 4: Preview (`plan`) and Deploy (`apply`) Your Azure Infrastructure
 
 Now you will let OpenTofu create your `development` cloud stack in `canadacentral`: a **Virtual Network (VNet)** (an isolated private network inside Azure), an **Azure Container Registry (ACR)** (private Docker image storage), a **Key Vault**, a free-tier **Azure SQL Database** (passwordless Microsoft Entra ID authentication—no SQL passwords), and an **Azure Container Apps** environment hosting your frontend and internal-only backend.
 
-#### 3a. Preview changes first (`plan`)
+#### 4a. Preview changes first (`plan`)
 
-1. On GitHub, open **Actions → Infrastructure Plan & Deploy (OpenTofu) → Run workflow**.
+1. On GitHub (in **your fork**), open **Actions → Infrastructure Plan & Deploy (OpenTofu) → Run workflow**.
 2. Select:
    - **Target Azure environment:** `development`
    - **Production cost/security profile:** *(leave default; ignored for `development`)*
@@ -131,7 +208,7 @@ Now you will let OpenTofu create your `development` cloud stack in `canadacentra
 
 **Checkpoint (Init & Plan):** Open the workflow run logs. Under **OpenTofu Init**, you should see `OpenTofu has been successfully initialized!`. Under **OpenTofu Plan**, you should see a green summary near the bottom similar to `Plan: 21 to add, 0 to change, 0 to destroy.` with no red `Error:` lines. Nothing has been created in Azure yet.
 
-#### 3b. Create the resources (`apply`)
+#### 4b. Create the resources (`apply`)
 
 1. Run **Actions → Infrastructure Plan & Deploy (OpenTofu) → Run workflow** again with the exact same settings, except change **OpenTofu operation** to **`apply`**.
 2. Wait 4–8 minutes for Azure to provision the VNet, SQL Server, ACR, Key Vault, and Container Apps.
@@ -148,15 +225,15 @@ Now you will let OpenTofu create your `development` cloud stack in `canadacentra
 - **Frontend URL** (`https://ca-oidcdemo-dev-...azurecontainerapps.io`)
 - **Backend Internal FQDN** (`ca-oidcdemo-dev-...internal...azurecontainerapps.io`)
 
-*(Note: If you visit the Frontend URL right now, you will temporarily see a Microsoft ASP.NET sample page. OpenTofu boots Container Apps with that lightweight placeholder image on first creation so Step 4 can build your real SPA with the live HTTPS URL.)*
+*(Note: If you visit the Frontend URL right now, you will temporarily see a Microsoft ASP.NET sample page. OpenTofu boots Container Apps with that lightweight placeholder image on first creation so Step 5 can build your real SPA with the live HTTPS URL.)*
 
 ---
 
-### Step 4: Register Callback URLs and Deploy the Application
+### Step 5: Register Callback URLs and Deploy the Application
 
-Because the frontend SPA bakes its public HTTPS URL into its bundle at build time, your OIDC provider needs to trust the live **Frontend URL** produced in Step 3 before users can sign in.
+Because the frontend SPA bakes its public HTTPS URL into its bundle at build time, your OIDC provider needs to trust the live **Frontend URL** produced in Step 4 before users can sign in.
 
-1. In your OIDC provider (Auth0 / Authentik), add these two exact URLs using the **Frontend URL** from Step 3's Job Summary (replace `YOUR_FRONTEND_URL` with your actual `https://...azurecontainerapps.io` URL):
+1. In your OIDC provider (Auth0 / Authentik), add these two exact URLs using the **Frontend URL** from Step 4's Job Summary (replace `YOUR_FRONTEND_URL` with your actual `https://...azurecontainerapps.io` URL):
    - **Allowed Callback URL:** `YOUR_FRONTEND_URL/callback`
    - **Allowed Logout URL / Web Origin:** `YOUR_FRONTEND_URL/` (and `YOUR_FRONTEND_URL` for Web Origin / CORS if your provider asks for it)
    - *Concrete example:* `https://ca-oidcdemo-dev-4f9a1b-frontend.gentlepond-12ab34cd.canadacentral.azurecontainerapps.io/callback`
@@ -173,12 +250,12 @@ This workflow automatically queries Azure for your live ACR, Frontend URL, and i
 
 ---
 
-### Step 5: (Optional) Enable Health Probes and Prepare SQL Access
+### Step 6: (Optional) Enable Health Probes and Prepare SQL Access
 
 Two quick polish steps once your app is running:
 
 1. **Turn on HTTP health probes:** Re-run **Infrastructure Plan & Deploy (OpenTofu)** with `environment: development`, `action: apply`, and **Enable `/healthz` & `/api/health` HTTP probes** checked (`true`). Azure will now automatically monitor your live Nginx `/healthz` and backend `/api/health` endpoints and restart unhealthy containers.
-2. **When you add SQL queries to the backend:** The demo backends are currently stateless, while OpenTofu already provisions an Azure SQL Database and passes `AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE`, and `AZURE_CLIENT_ID` into the backend container. Because SQL passwords are disabled (`azuread_authentication_only = true`), the Entra ID SQL Admin set in Step 2 is the server administrator who grants least-privilege `db_datareader` / `db_datawriter` access to your backend container's Managed Identity. Generate the exact SQL statement with:
+2. **When you add SQL queries to the backend:** The demo backends are currently stateless, while OpenTofu already provisions an Azure SQL Database and passes `AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE`, and `AZURE_CLIENT_ID` into the backend container. Because SQL passwords are disabled (`azuread_authentication_only = true`), the Entra ID SQL Admin set in Step 3 is the server administrator who grants least-privilege `db_datareader` / `db_datawriter` access to your backend container's Managed Identity. Generate the exact SQL statement with:
 
 ```bash
 # Replace placeholders with values from your Azure Resource Group or `tofu output`:
@@ -238,10 +315,12 @@ Because the `development` stack stays within the 12-month Azure for Students cre
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `bootstrap-azure.sh` fails with `Resource region 'canadacentral' is NOT in your subscription's Allowed locations policy` or `Allowed locations for resource groups` | Microsoft assigns each Azure for Students account ~5 random resource regions (often in Europe), while a college management group may restrict *Resource Groups* to North America (`canadacentral`). | Re-run with `--location <allowed-resource-region>` (for example, `--location francecentral`) while leaving `--rg-location canadacentral` (default). Azure allows a `canadacentral` Resource Group to hold resources in `francecentral`. *(Production remains locked to `canadacentral`.)* |
-| `Infrastructure Plan & Deploy` fails with `Missing GitHub Environment variable '...'` | A variable from `bootstrap-azure.sh` was added as a *Repository* variable instead of inside the **`development`** *Environment*, or the environment name has a typo/uppercase letter. | Open **Settings → Environments → development** and verify every variable name matches Step 2 exactly. |
+| Workflows do not appear or cannot run in your forked repo | GitHub disables Actions workflows on new forks by default. | Open your fork's **Actions** tab and click **I understand my workflows, go ahead and enable them**. |
+| `Authenticate to Azure via OIDC` fails with `AADSTS700213: No matching federated identity record found` | `bootstrap-azure.sh` was run against the upstream repo instead of your fork, or it could not fetch your private fork's numeric `org_id`/`repo_id` because `gh` wasn't signed in. | Run `gh auth login`, confirm your fork's IDs with `gh api repos/YOUR_GITHUB_USERNAME/YOUR_REPO_NAME --jq '{org_id: .owner.id, repo_id: .id}'`, and re-run `./scripts/bootstrap-azure.sh --env development --repo YOUR_GITHUB_USERNAME/YOUR_REPO_NAME --org-id <ORG_ID> --repo-id <REPO_ID> --project YOUR_PROJECT_NAME`. |
+| `bootstrap-azure.sh` fails with `Resource region 'canadacentral' is NOT in your subscription's Allowed locations policy` | Microsoft assigns each Azure for Students account a fixed subset of ~5 allowed regions, and `main` defaults to `canadacentral`. | Check the allowed regions printed by `bootstrap-azure.sh`. You will need either a subscription that allows `canadacentral` or instructor guidance if your subscription restricts all Canadian regions. |
+| `Infrastructure Plan & Deploy` fails with `Missing GitHub Environment variable '...'` | A variable from `bootstrap-azure.sh` was added as a *Repository* variable instead of inside the **`development`** *Environment*, or the environment name has a typo/uppercase letter. | Open **Settings → Environments → development** (or re-run the `gh variable set --env development` block from Step 2) and verify every variable name matches Step 3 exactly. |
 | `Application Build & Deploy` fails during `docker build` with `Invalid frontend build setting: OIDC_ISSUER` | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, or `OIDC_AUDIENCE` was left blank in the `development` GitHub Environment. | Set all required OIDC variables in **Settings → Environments → development** (making sure `OIDC_ISSUER` starts with `https://`) and re-run the workflow. |
-| Browser shows an OIDC "Callback URL mismatch" error after Step 4 | The live `https://...azurecontainerapps.io/callback` URL from Step 3 was not registered in Auth0 / Authentik (or still points to `http://localhost:3000/callback`). | Copy the exact **Frontend URL** from Step 3's Job Summary and add `<FRONTEND_URL>/callback` and `<FRONTEND_URL>/` in your OIDC provider. |
+| Browser shows an OIDC "Callback URL mismatch" error after Step 5 | The live `https://...azurecontainerapps.io/callback` URL from Step 4 was not registered in Auth0 / Authentik (or still points to `http://localhost:3000/callback`). | Copy the exact **Frontend URL** from Step 4's Job Summary and add `<FRONTEND_URL>/callback` and `<FRONTEND_URL>/` in your OIDC provider. |
 | Running `tofu plan` locally fails with `No configuration files` or `Backend initialization required` | Commands were run from the repository root instead of `infra/environments/development/`, or without `-backend-config=backend.hcl`. | Run `cd infra/environments/development` and `tofu init -backend-config=backend.hcl` (using the `backend.hcl` snippet printed at the end of `bootstrap-azure.sh`), or use the GitHub Actions workflow instead. |
 
 ---
