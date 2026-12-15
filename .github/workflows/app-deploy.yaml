@@ -145,7 +145,7 @@ jobs:
             --build-arg "API_UPSTREAM_SCHEME=https"
             --build-arg "API_UPSTREAM_HOST=${BACKEND_FQDN}"
             --build-arg "API_UPSTREAM_PORT=443"
-            --build-arg "NGINX_RESOLVER=168.63.129.16"
+            --build-arg "NGINX_RESOLVER=auto"
           )
 
           for oidc_var in OIDC_ISSUER OIDC_ENDPOINT_ORIGINS OIDC_CLIENT_ID OIDC_AUDIENCE OIDC_SCOPES; do
@@ -211,4 +211,5 @@ jobs:
             sleep 10
           done
           echo "::error::Live smoke check failed for ${PUBLIC_URL}"
+          curl -sS -i --max-time 10 "${PUBLIC_URL}/api/health" | head -n 25 || true
           exit 1

@@ -113,3 +113,26 @@ test("rejects unsafe Nginx upstream settings", () => {
     );
   }
 });
+
+test("renders runtime resolver placeholder and HTTP/1.1 directives across SPAs", () => {
+  for (const app of ["angular", "vue", "react"]) {
+    const template = readFileSync(
+      new URL(`./${app}/nginx.conf`, import.meta.url),
+      "utf8",
+    );
+    const rendered = renderNginxConfig(
+      template,
+      "connect-src 'self' https://identity.example.invalid",
+      readNginxConfig({
+        API_UPSTREAM_SCHEME: "https",
+        API_UPSTREAM_HOST:
+          "ca-demo-dev-backend.internal.kindsea-1234abcd.canadacentral.azurecontainerapps.io",
+        API_UPSTREAM_PORT: "443",
+        NGINX_RESOLVER: "auto",
+      }),
+    );
+    assert.match(rendered, /resolver __RUNTIME_RESOLVER__ valid=10s ipv6=off;/);
+    assert.match(rendered, /proxy_http_version 1\.1;/);
+    assert.match(rendered, /proxy_set_header Connection "";/);
+  }
+});

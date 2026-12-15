@@ -65,6 +65,10 @@ export function readNginxConfig(input) {
 }
 
 export function renderNginxConfig(template, connect, nginxCfg) {
+  const resolver =
+    nginxCfg.NGINX_RESOLVER === "auto"
+      ? "__RUNTIME_RESOLVER__"
+      : nginxCfg.NGINX_RESOLVER;
   const tlsDirectives =
     nginxCfg.API_UPSTREAM_SCHEME === "https"
       ? [
@@ -78,7 +82,7 @@ export function renderNginxConfig(template, connect, nginxCfg) {
       : "";
   return template
     .replace("__OIDC_CONNECT_SRC__", connect)
-    .replace("__NGINX_RESOLVER__", nginxCfg.NGINX_RESOLVER)
+    .replace("__NGINX_RESOLVER__", resolver)
     .replace(
       "__API_UPSTREAM_SERVER__",
       `${nginxCfg.API_UPSTREAM_HOST}:${nginxCfg.API_UPSTREAM_PORT}`,
